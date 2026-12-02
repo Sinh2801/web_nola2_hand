@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../utils/api';
 
 export default function Offers() {
   const { user } = useSelector(state => state.auth);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('received'); // 'sent', 'received', 'all'
+  const activeTab = searchParams.get('type') === 'sent' ? 'sent' : 'received';
   const [selectedOffer, setSelectedOffer] = useState(null);
   const [counterPrice, setCounterPrice] = useState('');
   const [counterMessage, setCounterMessage] = useState('');
@@ -139,7 +140,7 @@ export default function Offers() {
           <div className="border-b border-gray-200 dark:border-gray-700">
             <div className="flex space-x-4 px-6">
               <button
-                onClick={() => setActiveTab('received')}
+                onClick={() => setSearchParams({ type: 'received' })}
                 className={`py-4 px-2 border-b-2 font-medium transition-colors ${
                   activeTab === 'received'
                     ? 'border-orange-500 text-orange-500'
@@ -149,7 +150,7 @@ export default function Offers() {
                 Đề nghị nhận được ({offers.filter(o => o.status === 'pending' || o.status === 'countered').length})
               </button>
               <button
-                onClick={() => setActiveTab('sent')}
+                onClick={() => setSearchParams({ type: 'sent' })}
                 className={`py-4 px-2 border-b-2 font-medium transition-colors ${
                   activeTab === 'sent'
                     ? 'border-orange-500 text-orange-500'
