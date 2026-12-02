@@ -1,4 +1,5 @@
 const { body, param, validationResult } = require('express-validator');
+const provinces = require('../../utils/provinces');
 
 // Middleware để xử lý validation errors
 const handleValidationErrors = (req, res, next) => {
@@ -35,14 +36,20 @@ exports.validateCreateProduct = [
   body('category')
     .isIn(['Sách', 'Điện tử', 'Quần áo', 'Nội thất', 'Văn phòng phẩm', 'Thể thao', 'Khác'])
     .withMessage('Danh mục không hợp lệ'),
+  body('subcategory')
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('Loại sản phẩm không hợp lệ'),
   body('condition')
     .isIn(['Rất tốt', 'Tốt', 'Khá', 'Đã dùng nhiều', 'Cần sửa chữa'])
     .withMessage('Tình trạng không hợp lệ'),
   body('location')
     .optional()
     .trim()
-    .isLength({ max: 100 })
-    .withMessage('Địa điểm không được vượt quá 100 ký tự'),
+    .isIn(provinces)
+    .withMessage('Vui lòng chọn tỉnh/thành hợp lệ'),
   body('tags')
     .optional()
     .custom((value) => {
@@ -83,9 +90,20 @@ exports.validateUpdateProduct = [
     .optional()
     .isIn(['Sách', 'Điện tử', 'Quần áo', 'Nội thất', 'Văn phòng phẩm', 'Thể thao', 'Khác'])
     .withMessage('Danh mục không hợp lệ'),
+  body('subcategory')
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('Loại sản phẩm không hợp lệ'),
   body('condition')
     .optional()
     .isIn(['Rất tốt', 'Tốt', 'Khá', 'Đã dùng nhiều', 'Cần sửa chữa'])
     .withMessage('Tình trạng không hợp lệ'),
+  body('location')
+    .optional()
+    .trim()
+    .isIn(provinces)
+    .withMessage('Vui lòng chọn tỉnh/thành hợp lệ'),
   handleValidationErrors
 ];

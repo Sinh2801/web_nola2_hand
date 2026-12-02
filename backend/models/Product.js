@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const provinces = require('../utils/provinces');
 
 const productSchema = new mongoose.Schema({
   userId: {
@@ -26,6 +27,11 @@ const productSchema = new mongoose.Schema({
     required: [true, 'Vui lòng chọn danh mục'],
     enum: ['Sách', 'Điện tử', 'Quần áo', 'Nội thất', 'Văn phòng phẩm', 'Thể thao', 'Khác']
   },
+  subcategory: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   condition: {
     type: String,
     required: [true, 'Vui lòng chọn tình trạng'],
@@ -46,7 +52,7 @@ const productSchema = new mongoose.Schema({
   location: {
     type: String,
     required: [true, 'Vui lòng chọn khu vực'],
-    enum: ['Campus', 'Dormitory', 'Nearby']
+    enum: provinces
   },
   status: {
     type: String,
@@ -122,6 +128,7 @@ const productSchema = new mongoose.Schema({
 productSchema.index({ title: 'text', description: 'text', tags: 'text' });
 productSchema.index({ category: 1 });
 productSchema.index({ location: 1 });
+productSchema.index({ category: 1, subcategory: 1 });
 productSchema.index({ status: 1 });
 productSchema.index({ createdAt: -1 });
 productSchema.index({ vipPinnedUntil: 1, vipPinnedAt: -1 });

@@ -107,7 +107,7 @@ exports.getAlsoViewed = async (req, res) => {
       status: 'Available'
     })
       .populate('userId', 'name avatar')
-      .select('title images price category location viewCount averageRating');
+      .select('title images price category subcategory location viewCount averageRating');
 
     // Sort by viewCount from aggregation
     const sortedProducts = products.sort((a, b) => {
@@ -193,7 +193,7 @@ exports.getTrendingProducts = async (req, res) => {
       .sort({ viewCount: -1, createdAt: -1 })
       .limit(12)
       .populate('userId', 'name avatar')
-      .select('title images price category location viewCount averageRating')
+      .select('title images price category subcategory location viewCount averageRating')
       .lean();
 
     console.log('[getTrendingProducts] Found products:', products?.length || 0);
@@ -230,7 +230,7 @@ exports.getLatestProducts = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(12)
       .populate('userId', 'name avatar')
-      .select('title images price category location viewCount averageRating createdAt')
+      .select('title images price category subcategory location viewCount averageRating createdAt')
       .lean();
 
     console.log('[getLatestProducts] Found products:', products?.length || 0);
@@ -277,7 +277,7 @@ exports.getNearbyProducts = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(12)
       .populate('userId', 'name avatar')
-      .select('title images price category location viewCount averageRating');
+      .select('title images price category subcategory location viewCount averageRating');
 
     res.json({
       success: true,

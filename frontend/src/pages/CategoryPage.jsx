@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
+import { PRODUCT_SUBCATEGORIES } from '../utils/productSubcategories'
 
 export default function CategoryPage() {
   const { categoryName } = useParams()
@@ -133,7 +134,10 @@ export default function CategoryPage() {
     // Dùng category tiếng Việt (Điện tử) để backend filter đúng
     const params = new URLSearchParams()
     params.append('category', categoryDisplayName)
-    params.append('search', subcategory.searchTerm)
+    const subcategoryValue = PRODUCT_SUBCATEGORIES[categoryDisplayName]?.find(
+      (option) => option.label === subcategory.name
+    )?.value
+    params.append('subcategory', subcategoryValue || subcategory.searchTerm)
     navigate(`/products?${params.toString()}`)
   }
 

@@ -10,6 +10,8 @@
     "test:watch": "jest --watch",
     "normalize-category": "node scripts/normalizeProductCategory.js",
     "normalize-condition": "node scripts/normalizeProductCondition.js",
+    "backfill-product-subcategories": "node scripts/backfillProductSubcategories.js",
+    "balance-product-locations": "node scripts/balanceProductLocations.js",
     "index-knowledge": "node scripts/indexKnowledge.js"
   },
   "keywords": [
