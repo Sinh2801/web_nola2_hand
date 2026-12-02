@@ -552,7 +552,7 @@ export default function ProductDetail() {
                 onClose={() => setShowOfferModal(false)}
                 onOfferCreated={(offer) => {
                   console.log('Offer created:', offer);
-                  navigate('/orders');
+                  navigate('/offers?type=sent');
                 }}
             />
         )}
