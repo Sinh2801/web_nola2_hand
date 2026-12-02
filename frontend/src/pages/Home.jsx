@@ -5,6 +5,8 @@ import { fetchProducts } from '../store/slices/productSlice'
 import ProductRecommendations from '../components/ProductRecommendations'
 import api from '../utils/api'
 import VipBadge, { vipCardClass } from '../components/VipBadge'
+import { locationLabel } from '../utils/format'
+import { getProductSubcategoryLabel, PRODUCT_SUBCATEGORIES } from '../utils/productSubcategories'
 
 export default function Home() {
   const dispatch = useDispatch()
@@ -21,75 +23,8 @@ export default function Home() {
   const [semanticAiEnabled, setSemanticAiEnabled] = useState(false)
 
 
-  // Subcategories cho tất cả các danh mục
-  const categorySubcategories = {
-    'Điện tử': [
-      { value: '', label: 'Tất cả loại điện tử' },
-      { value: 'điện thoại smartphone iphone android', label: 'Điện thoại' },
-      { value: 'máy tính bảng tablet ipad', label: 'Máy tính bảng' },
-      { value: 'laptop máy tính xách tay notebook', label: 'Laptop' },
-      { value: 'máy tính để bàn desktop pc', label: 'Máy tính để bàn' },
-      { value: 'máy ảnh camera máy quay camcorder', label: 'Máy ảnh, Máy quay' },
-      { value: 'tivi tv âm thanh loa speaker', label: 'Tivi, Âm thanh' },
-      { value: 'đồng hồ thông minh smartwatch thiết bị đeo', label: 'Thiết bị đeo thông minh' },
-      { value: 'màn hình monitor phụ kiện điện tử', label: 'Phụ kiện (Màn hình,...)' },
-      { value: 'ram cpu card linh kiện', label: 'Linh kiện (RAM,...)' }
-    ],
-    'Sách': [
-      { value: '', label: 'Tất cả loại sách' },
-      { value: 'giáo trình đại học môn học ngành', label: 'Sách giáo trình đại học' },
-      { value: 'tham khảo bài tập đề cương ôn thi', label: 'Sách tham khảo, bài tập, đề cương' },
-      { value: 'ngoại ngữ toeic ielts hsk', label: 'Sách ngoại ngữ (TOEIC, IELTS, HSK)' },
-      { value: 'kỹ năng sống khởi nghiệp', label: 'Sách kỹ năng sống, khởi nghiệp' },
-      { value: 'tiểu thuyết truyện light novel manga', label: 'Tiểu thuyết, truyện, light novel, manga' },
-      { value: 'tạp chí học lập trình marketing', label: 'Tạp chí, sách học lập trình, marketing' }
-    ],
-    'Quần áo': [
-      { value: '', label: 'Tất cả loại quần áo' },
-      { value: 'áo thun áo sơ mi áo khoác', label: 'Áo thun, áo sơ mi, áo khoác' },
-      { value: 'quần jeans quần tây quần thể thao', label: 'Quần jeans, quần tây, quần thể thao' },
-      { value: 'đồ mùa đông áo hoodie', label: 'Đồ mùa đông, áo hoodie' },
-      { value: 'đồng phục sinh viên áo khoác khoa áo lớp', label: 'Đồng phục sinh viên, áo khoác khoa, áo lớp' },
-      { value: 'giày dép balo túi xách', label: 'Giày, dép, balo, túi xách' },
-      { value: 'phụ kiện mũ nón đồng hồ thắt lưng', label: 'Phụ kiện: mũ, nón, đồng hồ, thắt lưng' }
-    ],
-    'Văn phòng phẩm': [
-      { value: '', label: 'Tất cả loại văn phòng phẩm' },
-      { value: 'bút bi bút chì bút highlight', label: 'Bút các loại (bút bi, bút chì, bút highlight)' },
-      { value: 'tập vở sổ tay giấy note', label: 'Tập vở, sổ tay, giấy note' },
-      { value: 'file tài liệu bìa hồ sơ kẹp giấy', label: 'File tài liệu, bìa hồ sơ, kẹp giấy' },
-      { value: 'máy tính cầm tay thước compa', label: 'Máy tính cầm tay, thước, compa' },
-      { value: 'bảng vẽ kẹp tài liệu khay để bút', label: 'Bảng vẽ, kẹp tài liệu, khay để bút' },
-      { value: 'handmade sổ bullet journal sticker', label: 'Sản phẩm handmade học tập (sổ bullet journal, sticker...)' }
-    ],
-    'Thể thao': [
-      { value: '', label: 'Tất cả loại thể thao' },
-      { value: 'bóng đá giày bóng áo đấu', label: 'Bóng đá: giày, bóng, áo đấu' },
-      { value: 'cầu lông vợt cầu túi thể thao', label: 'Cầu lông: vợt, cầu, túi thể thao' },
-      { value: 'gym yoga thảm tập găng tay dây kháng lực', label: 'Gym – Yoga: thảm tập, găng tay, dây kháng lực' },
-      { value: 'xe đạp nón bảo hiểm chai nước thể thao', label: 'Xe đạp, nón bảo hiểm, chai nước thể thao' },
-      { value: 'đồ bơi kính bơi áo khoác thể thao', label: 'Đồ bơi, kính bơi, áo khoác thể thao' },
-      { value: 'đồng hồ đếm bước dây nhảy thiết bị', label: 'Thiết bị nhỏ: đồng hồ đếm bước, dây nhảy' }
-    ],
-    'Nội thất': [
-      { value: '', label: 'Tất cả loại nội thất' },
-      { value: 'giường nệm chăn ga gối', label: 'Giường, nệm, chăn ga gối' },
-      { value: 'bàn học ghế học đèn bàn', label: 'Bàn học, ghế học, đèn bàn' },
-      { value: 'tủ quần áo kệ sách tab đầu giường', label: 'Tủ quần áo, kệ sách, tab đầu giường' },
-      { value: 'rèm cửa gương thảm trải sàn', label: 'Rèm cửa, gương, thảm trải sàn' },
-      { value: 'bàn ăn mini ghế xếp', label: 'Bàn ăn mini, ghế xếp' },
-      { value: 'tủ lạnh mini kệ chén bếp điện nhỏ', label: 'Tủ lạnh mini, kệ chén, bếp điện nhỏ' },
-      { value: 'kệ để đồ giá phơi quần áo', label: 'Kệ để đồ, giá phơi quần áo' },
-      { value: 'thùng rác kệ giày dép hộp nhựa đựng đồ', label: 'Thùng rác, kệ giày dép, hộp nhựa đựng đồ' },
-      { value: 'tranh treo tường cây cảnh nhỏ', label: 'Tranh treo tường, cây cảnh nhỏ' },
-      { value: 'đồng hồ treo đèn ngủ', label: 'Đồng hồ treo, đèn ngủ' },
-      { value: 'kệ treo tường giá đỡ điện thoại laptop', label: 'Kệ treo tường, giá đỡ điện thoại/laptop' },
-      { value: 'thảm móc treo phụ kiện decor', label: 'Thảm, móc treo, phụ kiện decor nhỏ' }
-    ]
-  }
-
   // Lấy subcategories theo category hiện tại
-  const currentSubcategories = categorySubcategories[selectedCategory] || []
+  const currentSubcategories = PRODUCT_SUBCATEGORIES[selectedCategory] || []
   const hasSubcategories = currentSubcategories.length > 0
 
   // Lưu ý: backend đang lưu category bằng tiếng Việt (Sách, Điện tử, ...)
@@ -162,14 +97,9 @@ export default function Home() {
       return
     }
     const params = new URLSearchParams()
-    let finalSearchQuery = searchQuery.trim()
-    if (selectedSubcategory && !finalSearchQuery) {
-      finalSearchQuery = selectedSubcategory
-    } else if (selectedSubcategory && finalSearchQuery) {
-      finalSearchQuery = `${finalSearchQuery} ${selectedSubcategory}`
-    }
-    if (finalSearchQuery) params.append('search', finalSearchQuery)
+    if (searchQuery.trim()) params.append('search', searchQuery.trim())
     if (selectedCategory) params.append('category', selectedCategory)
+    if (selectedSubcategory) params.append('subcategory', selectedSubcategory)
     navigate(`/products?${params.toString()}`)
   }
 
@@ -248,6 +178,7 @@ export default function Home() {
                 onChange={(e) => setSelectedSubcategory(e.target.value)}
                 className="appearance-none bg-transparent text-gray-800 dark:text-gray-100 px-6 py-5 pr-12 focus:outline-none cursor-pointer font-bold text-sm min-w-[180px] w-full"
               >
+                <option value="">Tất cả loại {selectedCategory.toLowerCase()}</option>
                 {currentSubcategories.map(subcat => (
                   <option key={subcat.value} value={subcat.value} className="bg-white dark:bg-gray-800">{subcat.label}</option>
                 ))}
@@ -429,9 +360,13 @@ export default function Home() {
                       <h3 className="product-title font-semibold line-clamp-2 text-gray-800 dark:text-gray-200 min-h-[3rem] leading-tight mb-0">{product.title}</h3>
                       <div className="mt-auto -mt-4">
                         <p className="product-price text-primary-600 dark:text-primary-400 font-bold text-lg leading-tight mb-0.5">{formatPrice(product.price)} VNĐ</p>
+                        {product.subcategory && (
+                          <p className="text-sm text-gray-500 dark:text-gray-400">
+                            Loại: {getProductSubcategoryLabel(product.category, product.subcategory)}
+                          </p>
+                        )}
                         <p className="text-sm text-gray-500 dark:text-gray-400">
-                          {product.location === 'Campus' ? '🏫 Khuôn viên' :
-                            product.location === 'Dormitory' ? '🏠 Ký túc xá' : '📍 Lân cận'}
+                          📍 {locationLabel(product.location)}
                         </p>
                       </div>
                     </div>
@@ -499,9 +434,13 @@ export default function Home() {
                             <h3 className="product-title font-semibold line-clamp-2 text-gray-800 dark:text-gray-200 min-h-[3rem] leading-tight mb-0">{product.title}</h3>
                             <div className="mt-auto -mt-4">
                               <p className="product-price text-primary-600 dark:text-primary-400 font-bold text-lg leading-tight mb-0.5">{formatPrice(product.price)} VNĐ</p>
+                              {product.subcategory && (
+                                <p className="text-sm text-gray-500 dark:text-gray-400">
+                                  Loại: {getProductSubcategoryLabel(product.category, product.subcategory)}
+                                </p>
+                              )}
                               <p className="text-sm text-gray-500 dark:text-gray-400">
-                                {product.location === 'Campus' ? '🏫 Khuôn viên' :
-                                  product.location === 'Dormitory' ? '🏠 Ký túc xá' : '📍 Lân cận'}
+                                📍 {locationLabel(product.location)}
                               </p>
                             </div>
                           </div>

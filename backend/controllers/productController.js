@@ -4,6 +4,7 @@ const { upload, uploadToCloudinary } = require('../utils/uploadImage');
 const { moderateContent } = require('../utils/contentModeration');
 const { generateContent } = require('../utils/gemini');
 const { embedAndSaveProduct } = require('../utils/embeddingService');
+const { classifyProductSubcategory } = require('../utils/productSubcategories');
 
 
 // @desc    Create product
@@ -11,7 +12,8 @@ const { embedAndSaveProduct } = require('../utils/embeddingService');
 // @access  Private
 exports.createProduct = async (req, res) => {
   try {
-    const { title, description, price, category, condition, tags, location } = req.body;
+    const { title, description, price, category, subcategory, condition, tags, location } = req.body;
+    const productTags = tags ? tags.split(',').map(tag => tag.trim()) : [];
     
     const productData = {
       userId: req.user.id,
@@ -19,8 +21,14 @@ exports.createProduct = async (req, res) => {
       description,
       price,
       category,
+      subcategory: subcategory || classifyProductSubcategory({
+        category,
+        title,
+        description,
+        tags: productTags
+      }),
       condition,
-      tags: tags ? tags.split(',').map(tag => tag.trim()) : [],
+      tags: productTags,
       location
     };
 
@@ -94,6 +102,7 @@ exports.getProducts = async (req, res) => {
     const { 
       search, 
       category, 
+      subcategory,
       condition, 
       location, 
       minPrice, 
@@ -161,6 +170,7 @@ exports.getProducts = async (req, res) => {
       query.category = toMatch.length > 1 ? { $in: toMatch } : toMatch[0]
     }
     if (condition) query.condition = condition;
+    if (subcategory) query.subcategory = subcategory;
     if (location) query.location = location;
     
     if (minPrice || maxPrice) {
@@ -341,15 +351,24 @@ exports.updateProduct = async (req, res) => {
     }
 
     // Update fields
-    const { title, description, price, category, condition, tags, location } = req.body;
+    const { title, description, price, category, subcategory, condition, tags, location } = req.body;
     
     if (title) product.title = title;
     if (description) product.description = description;
     if (price !== undefined) product.price = price;
     if (category) product.category = category;
+    if (subcategory !== undefined) product.subcategory = subcategory;
     if (condition) product.condition = condition;
     if (tags) product.tags = tags.split(',').map(tag => tag.trim());
     if (location) product.location = location;
+    if (!product.subcategory) {
+      product.subcategory = classifyProductSubcategory({
+        category: product.category,
+        title: product.title,
+        description: product.description,
+        tags: product.tags
+      });
+    }
 
     // Handle images - có thể là JSON string hoặc array
     let imagesToKeep = product.images || [];

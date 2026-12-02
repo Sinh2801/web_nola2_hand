@@ -10,6 +10,7 @@ import SellerTrustCard from '../components/SellerTrustCard'
 import CartCheckoutModal from '../components/CartCheckoutModal'
 import CouponPicker from '../components/CouponPicker'
 import { formatVND, conditionLabel, locationLabel, timeAgo } from '../utils/format'
+import { getProductSubcategoryLabel } from '../utils/productSubcategories'
 
 const REASON_TEXT = {
     sold: 'Đã bán',
@@ -95,6 +96,11 @@ function CartItem({ item, checked, onToggle, onRemove, onFavorite, busy }) {
                             )}
                             {p.category && (
                                 <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">{p.category}</span>
+                            )}
+                            {p.subcategory && (
+                                <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
+                                  {getProductSubcategoryLabel(p.category, p.subcategory)}
+                                </span>
                             )}
                             {p.location && (
                                 <span className="px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">

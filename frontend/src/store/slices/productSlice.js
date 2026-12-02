@@ -6,6 +6,7 @@ const initialState = {
   product: null,
   loading: false,
   error: null,
+  currentProductsRequestId: null,
   pagination: {
     page: 1,
     limit: 12,
@@ -128,16 +129,24 @@ const productSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchProducts.pending, (state) => {
+      .addCase(fetchProducts.pending, (state, action) => {
         state.loading = true
+        state.error = null
+        state.currentProductsRequestId = action.meta.requestId
       })
       .addCase(fetchProducts.fulfilled, (state, action) => {
+        if (state.currentProductsRequestId !== action.meta.requestId) return
+
         state.loading = false
+        state.currentProductsRequestId = null
         state.products = action.payload.data
         state.pagination = action.payload.pagination
       })
       .addCase(fetchProducts.rejected, (state, action) => {
+        if (state.currentProductsRequestId !== action.meta.requestId) return
+
         state.loading = false
+        state.currentProductsRequestId = null
         state.error = action.payload
       })
       .addCase(fetchProduct.pending, (state) => {

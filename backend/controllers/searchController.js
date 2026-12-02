@@ -5,6 +5,7 @@ const ProductView = require('../models/ProductView');
 const User = require('../models/User');
 const { generateContent } = require('../utils/gemini');
 const { semanticSearch } = require('../utils/embeddingService');
+const provinces = require('../utils/provinces');
 
 function normalizeText(s) {
   return String(s || '')
@@ -266,7 +267,7 @@ exports.searchNatural = async (req, res) => {
 - category: chỉ một trong các giá trị sau hoặc "": "Sách", "Điện tử", "Quần áo", "Nội thất", "Văn phòng phẩm", "Thể thao", "Khác"
 - minPrice: số VNĐ (ví dụ 100000) hoặc null
 - maxPrice: số VNĐ (ví dụ 5000000 cho "dưới 5 triệu") hoặc null
-- location: chỉ một trong "Campus", "Dormitory", "Nearby" hoặc ""
+- location: tên một trong các tỉnh/thành sau hoặc "": ${provinces.join(', ')}
 
 Câu tìm kiếm: "${String(naturalQuery).trim()}"`;
 
@@ -294,7 +295,7 @@ Câu tìm kiếm: "${String(naturalQuery).trim()}"`;
       });
     }
     const validCategories = ['Sách', 'Điện tử', 'Quần áo', 'Nội thất', 'Văn phòng phẩm', 'Thể thao', 'Khác'];
-    const validLocations = ['Campus', 'Dormitory', 'Nearby'];
+    const validLocations = provinces;
     let filters = {};
     try {
       const jsonStr = response.replace(/```json?\s*|\s*```/g, '').trim();

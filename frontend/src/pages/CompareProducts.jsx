@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
 import { Link } from 'react-router-dom';
 import api from '../utils/api';
+import { locationLabel } from '../utils/format';
+import { getProductSubcategoryLabel } from '../utils/productSubcategories';
 
 export default function CompareProducts() {
   const { user } = useSelector(state => state.auth);
@@ -262,6 +264,18 @@ export default function CompareProducts() {
 
                     <tr className="border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50/30 dark:hover:bg-gray-800/20 transition-colors">
                       <td className="p-5 font-bold text-xs text-gray-500 dark:text-gray-400 bg-gray-50/30 dark:bg-gray-800/10 sticky left-0 bg-white dark:bg-gray-800 z-10">
+                        🏷️ Loại sản phẩm
+                      </td>
+                      {products.map((product) => (
+                        <td key={product._id} className="p-5 text-center border-l border-gray-100 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-300">
+                          {getProductSubcategoryLabel(product.category, product.subcategory) || 'Chưa phân loại'}
+                        </td>
+                      ))}
+                      {products.length < 3 && <td className="border-l border-gray-100 dark:border-gray-700 bg-gray-50/20 dark:bg-gray-800/10"></td>}
+                    </tr>
+
+                    <tr className="border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50/30 dark:hover:bg-gray-800/20 transition-colors">
+                      <td className="p-5 font-bold text-xs text-gray-500 dark:text-gray-400 bg-gray-50/30 dark:bg-gray-800/10 sticky left-0 bg-white dark:bg-gray-800 z-10">
                         📂 Danh mục
                       </td>
                       {products.map((product) => (
@@ -292,8 +306,7 @@ export default function CompareProducts() {
                       </td>
                       {products.map((product) => (
                           <td key={product._id} className="p-5 text-center border-l border-gray-100 dark:border-gray-700 text-sm font-semibold text-gray-700 dark:text-gray-300">
-                            {product.location === 'Campus' ? '🏫 Khuôn viên' :
-                                product.location === 'Dormitory' ? '🏠 Ký túc xá' : '📍 Lân cận'}
+                            📍 {locationLabel(product.location)}
                           </td>
                       ))}
                       {products.length < 3 && <td className="border-l border-gray-100 dark:border-gray-700 bg-gray-50/20 dark:bg-gray-800/10"></td>}

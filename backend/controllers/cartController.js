@@ -9,7 +9,7 @@ const MAX_CART_ITEMS = 50;
 const buildCartResponse = async (userId) => {
     const cart = await Cart.findOne({ userId }).populate({
         path: 'items.productId',
-        select: 'title price images category condition location status isApproved userId',
+        select: 'title price images category subcategory condition location status isApproved userId',
         populate: { path: 'userId', select: 'name avatar vipSellerUntil' }
     });
 
@@ -49,6 +49,7 @@ const buildCartResponse = async (userId) => {
                 price: p.price,
                 images: p.images,
                 category: p.category,
+                subcategory: p.subcategory,
                 condition: p.condition,
                 location: p.location,
                 status: p.status,

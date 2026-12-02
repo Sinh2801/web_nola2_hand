@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { fetchFavorites, removeFromFavorites } from '../store/slices/userSlice'
+import { locationLabel } from '../utils/format'
+import { getProductSubcategoryLabel } from '../utils/productSubcategories'
 
 export default function Favorites() {
   const dispatch = useDispatch()
@@ -100,12 +102,16 @@ export default function Favorites() {
                     />
                     <div className="p-4">
                       <h3 className="font-semibold mb-2 line-clamp-2 text-gray-800 dark:text-gray-200">{productData.title}</h3>
+                      {productData.subcategory && (
+                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                          Loại: {getProductSubcategoryLabel(productData.category, productData.subcategory)}
+                        </p>
+                      )}
                       <p className="text-primary-600 dark:text-primary-400 font-bold text-lg">
                         {productData.price?.toLocaleString()} VNĐ
                       </p>
                       <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                        {productData.location === 'Campus' ? '🏫 Khuôn viên' :
-                         productData.location === 'Dormitory' ? '🏠 Ký túc xá' : '📍 Lân cận'}
+                        📍 {locationLabel(productData.location)}
                       </p>
                       {productData.status === 'Sold' && (
                         <span className="inline-block mt-2 px-2 py-1 bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-400 text-xs rounded">

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import api from '../utils/api';
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
+import { getProductSubcategoryLabel } from '../utils/productSubcategories';
+import { locationLabel } from '../utils/format'
 
 export default function ProductRecommendations({ type, productId, limit = 8 }) {
   const { user } = useSelector(state => state.auth);
@@ -150,11 +152,13 @@ export default function ProductRecommendations({ type, productId, limit = 8 }) {
                   <p className="text-orange-600 dark:text-orange-400 font-bold text-base mb-1">
                     {formatPrice(product.price)} ₫
                   </p>
+                  {product.subcategory && (
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+                      {getProductSubcategoryLabel(product.category, product.subcategory)}
+                    </p>
+                  )}
                   <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-                    <span>
-                      {product.location === 'Campus' ? '🏫' :
-                        product.location === 'Dormitory' ? '🏠' : '📍'}
-                    </span>
+                    <span>📍 {locationLabel(product.location)}</span>
                     {product.averageRating > 0 && (
                       <span className="flex items-center">
                         ⭐ {product.averageRating.toFixed(1)}

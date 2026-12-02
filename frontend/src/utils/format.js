@@ -18,12 +18,47 @@ const CONDITION_LABELS = {
 }
 export const conditionLabel = (c) => CONDITION_LABELS[c] || c || ''
 
-const LOCATION_LABELS = {
-    Campus: 'Khuôn viên trường',
-    Dormitory: 'Ký túc xá',
-    Nearby: 'Khu vực lân cận'
-}
-export const locationLabel = (l) => LOCATION_LABELS[l] || l || ''
+export const VIETNAM_PROVINCES = [
+    'An Giang',
+    'Bắc Ninh',
+    'Cà Mau',
+    'Cao Bằng',
+    'Cần Thơ',
+    'Đà Nẵng',
+    'Đắk Lắk',
+    'Điện Biên',
+    'Đồng Nai',
+    'Đồng Tháp',
+    'Gia Lai',
+    'Hà Nội',
+    'Hà Tĩnh',
+    'Hải Phòng',
+    'Huế',
+    'Hưng Yên',
+    'Khánh Hòa',
+    'Lai Châu',
+    'Lâm Đồng',
+    'Lạng Sơn',
+    'Lào Cai',
+    'Nghệ An',
+    'Ninh Bình',
+    'Phú Thọ',
+    'Quảng Ngãi',
+    'Quảng Ninh',
+    'Quảng Trị',
+    'Sơn La',
+    'Tây Ninh',
+    'Thái Nguyên',
+    'Thành phố Hồ Chí Minh',
+    'Thanh Hóa',
+    'Tuyên Quang',
+    'Vĩnh Long'
+]
+
+const LEGACY_LOCATIONS = new Set(['Campus', 'Dormitory', 'Nearby'])
+export const locationLabel = (location) => (
+    LEGACY_LOCATIONS.has(location) ? 'Chưa cập nhật tỉnh/thành' : location || ''
+)
 
 // "3 phút trước", "2 ngày trước"...
 export const timeAgo = (date) => {
