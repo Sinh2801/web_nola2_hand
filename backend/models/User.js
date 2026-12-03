@@ -55,6 +55,15 @@ const userSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  // Khu vực của người dùng (xem config/schools.js): tỉnh/thành phố và (tuỳ chọn) trường đại học
+  provinceId: {
+    type: String,
+    default: 'hcm'
+  },
+  schoolId: {
+    type: String,
+    default: 'nlu'
+  },
   studentId: {
     type: String,
     trim: true,

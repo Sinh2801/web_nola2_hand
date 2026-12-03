@@ -234,11 +234,14 @@ async function main() {
     console.log(`  Tổng: ${plan.reviews.length} đánh giá, ${plan.orders.length} đơn hàng, ${plan.products.length} sản phẩm mẫu`);
     if (has('--dry')) return;
 
-    const locations = ['Campus', 'Dormitory', 'Nearby'];
+    // Product.location bắt buộc là một tỉnh/thành trong utils/provinces.js
+    const locations = require('./utils/provinces');
+    const { classifyProductSubcategory } = require('./utils/productSubcategories');
     await Product.insertMany(plan.products.map((p, i) => ({
         _id: p._id, userId: p.userId, title: p.title, description: p.description, price: p.price, category: p.category,
         condition: 'Tốt', images: ['https://via.placeholder.com/400x300/f97316/ffffff?text=Demo'], tags: [TAG],
-        location: locations[i % 3], status: 'Sold', isApproved: true, moderationStatus: 'safe', createdAt: new Date(p.createdAt)
+        subcategory: classifyProductSubcategory({ category: p.category, title: p.title, description: p.description, tags: [TAG] }),
+        location: locations[i % locations.length], status: 'Sold', isApproved: true, moderationStatus: 'safe', createdAt: new Date(p.createdAt)
     })));
     await Order.insertMany(plan.orders.map((o) => ({
         _id: o._id, buyerId: o.buyerId, sellerId: o.sellerId, productId: o.productId, finalPrice: o.finalPrice, status: o.status,

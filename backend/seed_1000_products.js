@@ -1,17 +1,21 @@
 /**
- * SEEDER 1000 SẢN PHẨM ĐỒ 2HAND (NOLA2HAND)
+ * SEEDER SẢN PHẨM ĐỒ 2HAND (NOLA2HAND) - phủ đủ mọi tỉnh/thành x danh mục
  *
  * Cách hoạt động:
  *  - Mỗi món có từ khóa tìm ảnh + danh sách tag BẮT BUỘC / LOẠI TRỪ.
  *  - Ảnh lấy từ Pixabay, chỉ giữ ảnh có tag khớp món đó, bỏ ảnh có người / ảnh lạc đề.
  *  - Mỗi sản phẩm chỉ dùng ảnh của đúng món nó mô tả, và luôn có 3-4 ảnh khác nhau.
  *  - Mô tả và tình trạng (condition) khớp nhau, giá theo từng món.
+ *  - Phủ ĐỦ mọi loại (subcategory) trong utils/productSubcategories.js: mỗi (tỉnh/thành x loại) có ít nhất
+ *    SEED_PER_SUB sản phẩm (mặc định 1), tổng số sản phẩm = max(1000, số tỉnh x số loại x SEED_PER_SUB).
+ *  - Trường "location" lấy theo enum THẬT trong models/Product.js, không còn cứng 'Campus'.
  *
  * Cần trong .env:
  *   MONGODB_URI=mongodb://localhost:27017/nola2hand
  *   PIXABAY_API_KEY=key_cua_ban
- *   DOWNLOAD_IMAGES=false     (true = tải ảnh về uploads/seed, xem hướng dẫn)
+ *   DOWNLOAD_IMAGES=false     (true = tải ảnh về uploads/seed)
  *   IMAGE_BASE_URL=           (tùy chọn, ví dụ http://localhost:5000 khi DOWNLOAD_IMAGES=true)
+ *   SEED_PER_SUB=1            (tùy chọn)
  *
  * Yêu cầu Node >= 18.
  */
@@ -20,12 +24,15 @@ const mongoose = require('mongoose');
 const dotenv = require('dotenv');
 const path = require('path');
 const fs = require('fs');
-const crypto = require('crypto');
 
 dotenv.config({ path: path.join(__dirname, '.env') });
 
 const Product = require('./models/Product');
 const User = require('./models/User');
+const { PRODUCT_SUBCATEGORIES, classifyProductSubcategory } = require('./utils/productSubcategories');
+
+let areas = null;
+try { areas = require('./config/schools'); } catch (_) { /* chưa có config/schools.js */ }
 
 // ==========================================
 // CẤU HÌNH
@@ -33,7 +40,8 @@ const User = require('./models/User');
 const PIXABAY_KEY = process.env.PIXABAY_API_KEY || '';
 const DOWNLOAD_IMAGES = String(process.env.DOWNLOAD_IMAGES).toLowerCase() === 'true';
 const IMAGE_BASE_URL = (process.env.IMAGE_BASE_URL || '').replace(/\/$/, '');
-const TOTAL_PRODUCTS = 1000;
+const MIN_TOTAL_PRODUCTS = 1000;
+const PER_SUB = Math.max(1, Number(process.env.SEED_PER_SUB) || 1); // mỗi (tỉnh/thành x loại) có ít nhất ngần này sản phẩm
 const POOL_SIZE = DOWNLOAD_IMAGES ? 12 : 25; // số ảnh tối đa giữ lại cho mỗi món
 const MIN_IMAGES = 3; // mỗi sản phẩm có tối thiểu 3 ảnh
 const MAX_IMAGES = 4; // và tối đa 4 ảnh
@@ -347,8 +355,181 @@ const categoryData = {
                 "Bóng size chuẩn, chơi sân trong lẫn ngoài trời đều được."
             ]
         }
+    ],
+    "Khác": [
+        {
+            name: "Ấm đun nước siêu tốc", tag: "ấm đun nước", query: "electric kettle", price: [50, 250],
+            alt: ['kettle'],
+            must: ['kettle', 'kettles'],
+            exclude: ['tea', 'teapot', 'camping', 'fire', 'campfire'],
+            details: [
+                "Ấm đun sôi nhanh, tự ngắt khi sôi, tiện nấu mì và pha trà trong phòng trọ.",
+                "Ấm dung tích vừa phải, dây điện còn tốt, đã vệ sinh sạch."
+            ]
+        },
+        {
+            name: "Bình nước giữ nhiệt", tag: "bình nước", query: "water bottle", price: [30, 200],
+            alt: ['thermos', 'drinking bottle'],
+            must: ['bottle', 'bottles', 'thermos', 'flask'],
+            exclude: ['wine', 'beer', 'plastic waste', 'pollution', 'baby'],
+            details: [
+                "Bình giữ nhiệt tốt, nắp kín không rò nước, mang đi học tiện.",
+                "Bình dung tích lớn, bỏ vừa ngăn bên balo."
+            ]
+        },
+        {
+            name: "Hộp cơm văn phòng", tag: "hộp cơm", query: "lunch box", price: [20, 150],
+            alt: ['food container', 'bento box'],
+            must: ['lunch', 'lunchbox', 'container', 'bento', 'box'],
+            exclude: ['gift', 'jewelry', 'toolbox', 'tools'],
+            details: [
+                "Hộp cơm nhiều ngăn, nắp kín, hâm được trong lò vi sóng.",
+                "Hộp nhẹ, dễ vệ sinh, hợp mang cơm đi học."
+            ]
+        }
     ]
 };
+
+// ==========================================
+// BỔ SUNG MÓN CHO ĐỦ MỌI LOẠI (subcategory) mà giao diện đang có
+//  sub = vị trí của loại trong PRODUCT_SUBCATEGORIES[danh mục] (utils/productSubcategories.js)
+// ==========================================
+const mk = (name, tag, query, price, sub, must, exclude, details, extra = {}) =>
+    ({ name, tag, query, price, sub, must, exclude, details, ...extra });
+
+const EXTRA_ITEMS = {
+    "Điện tử": [
+        mk("Điện thoại smartphone cũ", "điện thoại", "smartphone", [800, 6000], 0, ['smartphone', 'phone', 'mobile', 'cellphone'], ['tablet', 'ipad', 'vector', 'illustration'],
+            ["Máy chạy mượt, pin còn dùng được cả ngày, màn hình không bị nứt.", "Đã khôi phục cài đặt gốc, đủ sạc và hộp, hợp làm máy phụ hoặc cho sinh viên."], { alt: ['mobile phone'] }),
+        mk("Máy tính bảng", "máy tính bảng", "tablet computer", [1000, 7000], 1, ['tablet', 'ipad'], ['pill', 'medicine', 'vector'],
+            ["Màn hình sáng đẹp, xem phim và đọc tài liệu rất tiện.", "Pin trâu, hợp ghi chú bài giảng và học online."], { alt: ['ipad', 'tablet'] }),
+        mk("Máy tính để bàn (PC)", "máy tính để bàn", "desktop computer", [1500, 8000], 3, ['desktop', 'computer', 'pc'], ['laptop', 'vector', 'server', 'data center'],
+            ["Cấu hình đủ học tập và làm đồ họa nhẹ, chạy ổn định.", "Bán cả case, sẵn sàng cắm vào dùng."], { alt: ['pc computer'] }),
+        mk("Máy ảnh kỹ thuật số", "máy ảnh", "digital camera", [800, 9000], 4, ['camera', 'dslr', 'photography'], ['security', 'cctv', 'surveillance', 'drone', 'vector'],
+            ["Máy chụp nét, màu đẹp, hợp chụp kỷ yếu và đồ án.", "Bán kèm dây đeo và thẻ nhớ."], { alt: ['dslr camera', 'camera'] }),
+        mk("Đồng hồ thông minh", "đồng hồ thông minh", "smartwatch", [300, 3000], 6, ['smartwatch', 'watch', 'fitness', 'tracker', 'wearable'], ['vector', 'illustration'],
+            ["Theo dõi nhịp tim, bước chân và thông báo điện thoại.", "Pin dùng được vài ngày, dây đeo còn tốt."], { alt: ['smart watch', 'fitness tracker'] }),
+        mk("Màn hình máy tính", "màn hình", "computer monitor", [600, 3000], 7, ['monitor', 'screen', 'display'], ['tv', 'television', 'vector', 'hospital', 'heart'],
+            ["Màn hình sáng đều, không điểm chết, hợp làm việc và học online.", "Có đủ cổng kết nối và dây nguồn."], { alt: ['monitor screen', 'lcd monitor'] }),
+        mk("RAM và linh kiện máy tính", "linh kiện", "computer ram memory", [150, 2500], 8, ['ram', 'memory', 'graphics', 'hardware', 'cpu', 'processor', 'motherboard'], ['brain', 'human', 'vector'],
+            ["Linh kiện tháo máy, chạy ổn định, đã test trước khi bán.", "Nâng cấp máy cũ rất hợp, bao test."], { alt: ['graphics card', 'computer hardware'] }),
+        mk("USB và ổ cứng di động", "usb", "usb flash drive", [50, 600], 9, ['usb', 'flash', 'drive', 'hard', 'storage'], ['vector', 'cloud', 'server'],
+            ["Dung lượng lớn, tốc độ đọc ghi tốt, lưu đồ án và tài liệu tiện.", "Đã kiểm tra sạch, không lỗi bad sector."], { alt: ['external hard drive'] })
+    ],
+    "Sách": [
+        mk("Đề cương và sách bài tập ôn thi", "ôn thi", "exam study", [10, 60], 1, ['exam', 'study', 'notes', 'workbook', 'test', 'homework'], ['ebook', 'tablet', 'phone', 'vector', 'cartoon'],
+            ["Có đề cương và bài tập có lời giải, rất hợp ôn thi cuối kỳ.", "Một số trang có ghi chú, đánh dấu phần trọng tâm."], { alt: ['study notes', 'workbook'] }),
+        mk("Sách kỹ năng sống và khởi nghiệp", "kỹ năng sống", "self help book", [15, 90], 3, ['book', 'books', 'reading', 'success', 'motivation', 'business'], ['ebook', 'tablet', 'kindle', 'phone', 'vector', 'cartoon'],
+            ["Sách hay về kỹ năng và tư duy, đọc dễ hiểu.", "Sách còn đẹp, hợp bạn muốn phát triển bản thân."], { alt: ['business book', 'motivation book'] }),
+        mk("Sách lập trình", "sách lập trình", "programming book", [30, 150], 5, ['programming', 'coding', 'code', 'computer', 'book', 'books'], ['ebook', 'tablet', 'kindle', 'vector', 'laptop'],
+            ["Sách nhiều ví dụ thực hành, hợp sinh viên CNTT.", "Nội dung còn mới, ít ghi chú."], { alt: ['coding book', 'computer book'] }),
+        mk("Tạp chí", "tạp chí", "magazine", [5, 40], 5, ['magazine', 'magazines'], ['fashion', 'vector', 'model'],
+            ["Tạp chí còn nguyên, nội dung đa dạng để đọc thêm.", "Bán theo số hoặc cả bộ cho đỡ lẻ tẻ."], { alt: ['magazines'] }),
+        mk("Truyện tranh và tiểu thuyết", "truyện", "comic books", [10, 60], 4, ['comic', 'comics', 'manga', 'book'], ['vector', 'superhero'],
+            ["Bộ truyện đủ tập, giấy còn trắng, đọc giải trí rất đã.", "Pass lại cả bộ cho bạn nào thích."], { alt: ['manga'] }),
+        mk("Sách nấu ăn", "sách nấu ăn", "cookbook", [15, 80], 6, ['cookbook', 'recipe', 'cooking', 'book'], ['vector'],
+            ["Nhiều công thức dễ làm, hợp sinh viên tự nấu ở trọ.", "Sách còn đẹp, ảnh minh họa rõ ràng."], {})
+    ],
+    "Quần áo": [
+        mk("Áo thun và áo sơ mi", "áo thun", "t-shirt", [30, 200], 0, ['t-shirt', 'tshirt', 'shirt', 'tee', 'clothing'], ['printing', 'factory', 'vector', 'fashion'],
+            ["Áo vải mềm, mặc thoáng, không bai không xù.", "Form đẹp, giặt nhiều lần vẫn giữ màu."], { alt: ['shirt', 'polo shirt'], allowPeople: true }),
+        mk("Quần thể thao", "quần thể thao", "sweatpants", [40, 200], 1, ['pants', 'sweatpants', 'trousers', 'clothing'], ['vector', 'factory'],
+            ["Quần co giãn thoải mái, hợp tập thể thao và mặc nhà.", "Chun lưng còn chắc, không giãn."], { alt: ['sports pants', 'jogger pants'], allowPeople: true }),
+        mk("Áo len và đồ mùa đông", "đồ mùa đông", "wool sweater", [50, 250], 2, ['sweater', 'wool', 'knit', 'knitted', 'winter', 'clothes'], ['christmas', 'vector'],
+            ["Áo len dày dặn, giữ ấm tốt, không rụng lông.", "Mặc đi học những hôm trời lạnh rất hợp."], { alt: ['knitted sweater', 'winter clothes'], allowPeople: true }),
+        mk("Áo lớp và áo đồng phục", "áo lớp", "polo shirt", [40, 150], 3, ['polo', 'uniform', 'shirt', 'clothing'], ['vector', 'military', 'police'],
+            ["Áo lớp còn đẹp, in không bong tróc, bán lại cho bạn cùng khoa.", "Vải thoáng mát, size vừa."], { alt: ['uniform shirt', 'school uniform'], allowPeople: true }),
+        mk("Mũ lưỡi trai", "mũ nón", "baseball cap", [20, 150], 5, ['cap', 'hat', 'caps', 'hats'], ['graduation', 'vector', 'chef'],
+            ["Mũ che nắng tốt, quai chỉnh được size.", "Mũ còn form, không bẩn."], { alt: ['hat', 'cap'], allowPeople: true }),
+        mk("Đồng hồ đeo tay", "đồng hồ", "wrist watch", [60, 500], 5, ['watch', 'wristwatch', 'belt'], ['smartwatch', 'vector', 'alarm'],
+            ["Đồng hồ chạy chuẩn, dây còn tốt, đã thay pin mới.", "Kiểu dáng đơn giản, dễ phối đồ."], { alt: ['watch'] }),
+        mk("Ô dù che mưa nắng", "ô dù", "umbrella", [20, 120], 6, ['umbrella'], ['vector', 'beach', 'garden'],
+            ["Ô chắc, khung không gãy, bật mở trơn tru.", "Gọn nhẹ, bỏ vừa balo."], {})
+    ],
+    "Nội thất": [
+        mk("Gối và bộ chăn ga", "chăn ga gối", "pillow bed", [60, 500], 0, ['pillow', 'pillows', 'bedding', 'blanket', 'bed', 'mattress'], ['hotel', 'vector', 'hospital', 'sleeping'],
+            ["Chăn ga gối sạch sẽ, đã giặt sấy, nằm êm.", "Bộ dùng được cho giường ký túc xá."], { alt: ['bedding', 'blanket'] }),
+        mk("Tủ quần áo vải", "tủ quần áo", "wardrobe", [200, 1200], 2, ['wardrobe', 'closet', 'cabinet', 'drawer'], ['vector', 'fashion', 'shop'],
+            ["Tủ nhiều ngăn, khung chắc, dễ tháo lắp khi chuyển trọ.", "Đựng được nhiều quần áo cho phòng nhỏ."], { alt: ['closet', 'cabinet'] }),
+        mk("Gương soi", "gương", "wall mirror", [50, 350], 3, ['mirror', 'mirrors'], ['selfie', 'vector', 'car', 'broken'],
+            ["Gương trong, không ố, treo hoặc đặt bàn đều được.", "Khung chắc chắn, kích thước vừa phòng trọ."], { alt: ['mirror'] }),
+        mk("Ghế xếp gọn", "ghế xếp", "folding chair", [40, 250], 4, ['chair', 'chairs', 'folding'], ['garden', 'beach', 'vector', 'wedding', 'stadium'],
+            ["Ghế gấp gọn cất tủ dễ dàng, chịu lực tốt.", "Hợp kê bàn ăn mini hoặc ngồi học."], { alt: ['foldable chair'] }),
+        mk("Tủ lạnh mini", "tủ lạnh mini", "mini fridge", [800, 3000], 5, ['fridge', 'refrigerator'], ['vector', 'supermarket', 'store'],
+            ["Tủ chạy êm, làm lạnh tốt, hợp phòng trọ sinh viên.", "Tiết kiệm điện, dọn trọ nên pass lại."], { alt: ['small refrigerator', 'refrigerator'] }),
+        mk("Giá phơi quần áo", "giá phơi", "clothes drying rack", [50, 300], 6, ['rack', 'laundry', 'drying', 'clothes', 'hanger'], ['vector', 'shop', 'store', 'fashion'],
+            ["Giá phơi gấp gọn, chắc chắn, phơi được nhiều đồ.", "Không gỉ, dễ lau chùi."], { alt: ['clothes rack', 'laundry rack'] }),
+        mk("Kệ giày dép", "kệ giày", "shoe rack", [60, 350], 7, ['shoe', 'shoes', 'rack', 'shelf'], ['vector', 'store', 'shop'],
+            ["Kệ nhiều tầng gọn gàng, để được nhiều đôi giày.", "Dễ lắp ráp, kê cửa phòng rất hợp."], { alt: ['shoe shelf'] }),
+        mk("Thùng rác văn phòng", "thùng rác", "trash can", [20, 150], 7, ['trash', 'bin', 'garbage', 'waste', 'dustbin'], ['pollution', 'landfill', 'vector'],
+            ["Thùng có nắp, dễ vệ sinh, hợp để phòng trọ.", "Dung tích vừa, không bị nứt."], { alt: ['waste bin', 'dustbin'] }),
+        mk("Chậu cây cảnh mini", "cây cảnh", "small potted plant", [20, 200], 8, ['plant', 'plants', 'succulent', 'pot', 'cactus', 'houseplant'], ['garden', 'forest', 'vector'],
+            ["Cây khỏe, dễ chăm, đặt bàn học trang trí rất xinh.", "Bán kèm chậu, hợp góc học tập."], { alt: ['succulent plant', 'houseplant'] }),
+        mk("Tranh treo tường", "tranh", "wall art picture frame", [40, 300], 8, ['frame', 'picture', 'painting', 'wall', 'art'], ['vector', 'museum', 'gallery'],
+            ["Tranh đẹp, khung chắc, trang trí phòng trọ thêm sinh động.", "Dễ treo, không cần khoan tường."], { alt: ['picture frame', 'wall painting'] }),
+        mk("Đồng hồ treo tường", "đồng hồ treo", "wall clock", [40, 250], 9, ['clock', 'clocks'], ['alarm', 'vector'],
+            ["Đồng hồ chạy chuẩn, kim êm, treo tường rất hợp.", "Đã thay pin mới."], { alt: ['clock'] }),
+        mk("Đèn ngủ để bàn", "đèn ngủ", "night lamp", [40, 250], 9, ['lamp', 'light', 'night'], ['street', 'neon', 'christmas', 'festival', 'moon'],
+            ["Ánh sáng dịu, không chói mắt, hợp đặt đầu giường.", "Đèn nhỏ gọn, tiết kiệm điện."], { alt: ['bedside lamp', 'night light'] }),
+        mk("Giá đỡ laptop", "giá đỡ laptop", "laptop stand", [60, 350], 10, ['laptop', 'stand', 'holder', 'desk'], ['vector', 'smartphone'],
+            ["Giá chỉnh được độ cao, tản nhiệt tốt, đỡ mỏi cổ khi học.", "Gấp gọn mang theo được."], { alt: ['laptop riser'] }),
+        mk("Đồ trang trí và móc treo", "decor", "wall decor", [20, 200], 11, ['decor', 'decoration', 'wall', 'hooks', 'hook'], ['christmas', 'vector', 'wedding', 'festival'],
+            ["Móc treo chắc, trang trí góc học tập thêm gọn gàng.", "Đồ decor xinh, dễ phối với mọi phòng."], { alt: ['wall hooks', 'room decoration'] })
+    ],
+    "Văn phòng phẩm": [
+        mk("Bìa hồ sơ và file tài liệu", "bìa hồ sơ", "document folder", [10, 60], 2, ['folder', 'binder', 'file', 'document'], ['computer', 'digital', 'vector', 'laptop', 'cloud'],
+            ["Bìa còn mới, đựng được nhiều tài liệu, không rách.", "Bán theo set cho tiện."], { alt: ['file folder', 'binder'] }),
+        mk("Thước và compa", "thước compa", "ruler", [5, 40], 3, ['ruler', 'compass', 'geometry', 'protractor'], ['vector', 'tape'],
+            ["Bộ dụng cụ vẽ kỹ thuật đủ món, còn chính xác.", "Hợp môn vẽ kỹ thuật và hình học."], { alt: ['compass drawing', 'geometry set'] }),
+        mk("Bảng kẹp tài liệu", "kẹp tài liệu", "clipboard", [10, 60], 4, ['clipboard', 'clip', 'clips', 'paper'], ['vector', 'computer'],
+            ["Bảng kẹp chắc, mặt phẳng, viết đi thực tế rất tiện.", "Nhẹ, bền."], { alt: ['paper clips', 'clip'] }),
+        mk("Sticker và washi tape", "sticker", "stickers", [5, 50], 5, ['sticker', 'stickers', 'tape', 'craft', 'handmade'], ['vector', 'laptop'],
+            ["Nhiều mẫu xinh để trang trí sổ và bullet journal.", "Còn nguyên, chưa dùng nhiều."], { alt: ['washi tape', 'craft supplies'] }),
+        mk("Dập ghim", "dập ghim", "stapler", [10, 80], 6, ['stapler', 'staples'], ['vector'],
+            ["Dập êm, ghim chắc, dùng cho tài liệu và đồ án.", "Kèm hộp ghim dự phòng."], {})
+    ],
+    "Thể thao": [
+        mk("Giày đá bóng", "giày đá bóng", "football boots", [100, 600], 0, ['boots', 'cleats', 'shoes', 'football', 'soccer'], ['vector', 'american', 'rugby'],
+            ["Giày bám sân tốt, đế còn nguyên, đá sân cỏ nhân tạo ổn.", "Đã vệ sinh sạch, form ôm chân."], { alt: ['soccer cleats', 'cleats'] }),
+        mk("Túi đựng vợt và túi thể thao", "túi thể thao", "sports bag", [60, 350], 1, ['bag', 'duffel', 'gym', 'sports'], ['vector', 'shopping'],
+            ["Túi nhiều ngăn, bỏ vừa vợt và quần áo thay.", "Khóa kéo trơn tru, dây đeo chắc."], { alt: ['gym bag', 'duffel bag'] }),
+        mk("Găng tay tập gym", "găng tay", "gym gloves", [30, 150], 2, ['gloves', 'glove', 'fitness', 'workout'], ['boxing', 'vector', 'winter'],
+            ["Găng đệm êm, chống trượt khi nâng tạ.", "Thoáng tay, không bị hôi."], { alt: ['workout gloves', 'fitness gloves'] }),
+        mk("Mũ bảo hiểm xe đạp", "mũ bảo hiểm", "bicycle helmet", [60, 500], 3, ['helmet', 'bicycle', 'bike', 'cycling'], ['motorcycle', 'race', 'vector'],
+            ["Mũ nhẹ, thoáng khí, quai điều chỉnh vừa đầu.", "Chưa va chạm, an toàn."], { alt: ['bike helmet', 'bicycle'] }),
+        mk("Kính bơi", "kính bơi", "swimming goggles", [30, 200], 4, ['goggles', 'swimming', 'swim', 'swimwear'], ['vector'],
+            ["Kính chống đọng sương, ôm mặt không rò nước.", "Dây đeo còn đàn hồi tốt."], { alt: ['swim goggles', 'swimming'] }),
+        mk("Vòng đeo tay đếm bước", "đếm bước", "pedometer", [50, 400], 5, ['pedometer', 'tracker', 'fitness', 'band', 'wearable'], ['vector'],
+            ["Đếm bước chính xác, theo dõi giấc ngủ, pin dùng nhiều ngày.", "Dây còn mới, đủ sạc."], { alt: ['fitness band', 'step counter'] })
+    ]
+};
+for (const [cat, items] of Object.entries(EXTRA_ITEMS)) {
+    if (!categoryData[cat]) categoryData[cat] = [];
+    categoryData[cat].push(...items);
+}
+
+// Món có sẵn từ trước: vị trí loại (subcategory) tương ứng
+const SUB_INDEX = {
+    "Giáo trình đại học": 0, "Từ điển và sách học tiếng Anh": 2, "Combo sách đọc thêm": 4,
+    "Laptop văn phòng": 2, "Chuột máy tính": 7, "Bàn phím cơ": 7, "Cáp sạc điện thoại": 7, "Tai nghe": 5, "Loa bluetooth": 5, "Sạc dự phòng": 7,
+    "Áo khoác": 0, "Giày sneaker": 4, "Balo": 4, "Áo hoodie": 2, "Quần jean": 1,
+    "Bàn học gỗ": 1, "Đèn bàn học": 1, "Ghế xoay văn phòng": 1, "Kệ sách": 2, "Quạt để bàn": 12,
+    "Sổ tay ghi chép": 1, "Bộ bút viết": 0, "Máy tính cầm tay": 3,
+    "Vợt cầu lông": 1, "Quả bóng đá": 0, "Dây nhảy thể dục": 5, "Tạ tay": 2, "Thảm tập yoga": 2, "Quả bóng rổ": 6,
+    "Ấm đun nước siêu tốc": 0, "Bình nước giữ nhiệt": 0, "Hộp cơm văn phòng": 0
+};
+for (const [cat, items] of Object.entries(categoryData)) {
+    for (const it of items) {
+        if (it.sub === undefined && SUB_INDEX[it.name] !== undefined) it.sub = SUB_INDEX[it.name];
+    }
+}
+
+// Giá trị subcategory (đúng chuỗi mà giao diện dùng để lọc) của một món
+function subcategoryOf(category, item) {
+    const opts = PRODUCT_SUBCATEGORIES[category] || [];
+    if (item.sub !== undefined && opts[item.sub]) return opts[item.sub].value;
+    return classifyProductSubcategory({ category, title: item.name, description: '', tags: [item.tag] });
+}
 
 // ==========================================
 // NỘI DUNG MÔ TẢ (khớp theo tình trạng)
@@ -393,7 +574,6 @@ const offers = [
 ];
 
 const prefixes = ["Thanh lý", "Pass nhanh", "Góc dọn trọ", "Bán rẻ"];
-const locations = ['Campus', 'Dormitory', 'Nearby'];
 
 // ==========================================
 // TIỆN ÍCH
@@ -424,6 +604,26 @@ function weightedPick(list) {
 // Kiểm tra tag của ảnh: từ đơn so khớp nguyên từ, cụm từ (có dấu cách) so khớp chuỗi
 function hasAny(tagsLower, wordSet, list) {
     return list.some((w) => (w.includes(' ') ? tagsLower.includes(w) : wordSet.has(w)));
+}
+
+// ==========================================
+// KHU VỰC: tỉnh/thành, trường, trường location theo enum thật của model
+// ==========================================
+const has = (path) => !!Product.schema.path(path);
+const locationEnum = (has('location') && Product.schema.path('location').enumValues) || [];
+
+// Tỉnh/thành của sản phẩm nằm ở trường "location" (enum = utils/provinces).
+// Không có enum thì mới dùng PROVINCE_IDS của config/schools.js.
+const PROVINCE_IDS = locationEnum.length
+    ? locationEnum
+    : ((areas && Array.isArray(areas.PROVINCE_IDS)) ? areas.PROVINCE_IDS : []);
+
+// Trả về các trường khu vực của sản phẩm, chỉ điền trường mà model thật sự có
+function areaFields(province) {
+    const f = {};
+    if (has('location')) f.location = province || (locationEnum.length ? getRandomElement(locationEnum) : undefined);
+    if (province && has('provinceId')) f.provinceId = province;
+    return f;
 }
 
 // ==========================================
@@ -602,6 +802,11 @@ const runSeeder = async () => {
         if (!PIXABAY_KEY) {
             console.log('ℹ️ Không có PIXABAY_API_KEY: chỉ dùng ảnh đã tải sẵn trong uploads/seed, món nào thiếu sẽ dùng ảnh minh họa.');
         }
+        if (PROVINCE_IDS.length === 0) {
+            console.log('⚠️ Không đọc được danh sách tỉnh/thành (Product.location enum / config/schools.js): sản phẩm sẽ không được chia theo tỉnh.');
+        } else {
+            console.log(`ℹ️ ${PROVINCE_IDS.length} tỉnh/thành lấy từ ${locationEnum.length ? 'Product.location (utils/provinces)' : 'config/schools.js'}`);
+        }
 
         await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/nola2hand');
         console.log('✅ Đã kết nối MongoDB thành công');
@@ -658,7 +863,7 @@ const runSeeder = async () => {
                 console.log(`   • ${item.name}: ${images.length} ảnh${fromLibrary ? ' (thư viện local)' : ''}${warn}`);
 
                 if (images.length >= MIN_IMAGES) {
-                    pools.push({ category, item, images });
+                    pools.push({ category, item, images, subcategory: subcategoryOf(category, item) });
                 } else {
                     console.log(`     ❌ Bỏ qua "${item.name}" vì chưa đủ ${MIN_IMAGES} ảnh khớp. Đổi query/must/exclude của món này rồi chạy lại.`);
                 }
@@ -671,21 +876,56 @@ const runSeeder = async () => {
             process.exit(1);
         }
 
-        // 2. Xóa sản phẩm cũ và tạo mới
+        // 2. Lập kế hoạch: mỗi (tỉnh/thành x loại) có ít nhất PER_SUB sản phẩm
+        //    (loại = subcategory, lọc theo danh mục + loại + tỉnh luôn có kết quả)
+        const poolsBySub = new Map(); // "danh mục|loại" -> các món
+        for (const pl of pools) {
+            const key = `${pl.category}|${pl.subcategory}`;
+            if (!poolsBySub.has(key)) poolsBySub.set(key, []);
+            poolsBySub.get(key).push(pl);
+        }
+        const subKeys = [...poolsBySub.keys()];
+        const provinces = PROVINCE_IDS.length ? PROVINCE_IDS : [null];
+
+        // Loại nào giao diện có mà seed chưa có món nào thì báo ra
+        const missingSubs = [];
+        for (const [cat, opts] of Object.entries(PRODUCT_SUBCATEGORIES)) {
+            for (const o of opts) if (!poolsBySub.has(`${cat}|${o.value}`)) missingSubs.push(`${cat} > ${o.value}`);
+        }
+        if (missingSubs.length) {
+            console.log(`⚠️ ${missingSubs.length} loại chưa có món nào (thiếu ảnh hoặc chưa khai báo):`);
+            missingSubs.forEach((m) => console.log(`     - ${m}`));
+        }
+
+        const slots = [];
+        for (const pid of provinces) {
+            for (const key of subKeys) {
+                for (let k = 0; k < PER_SUB; k++) slots.push({ pid, key });
+            }
+        }
+        const total = Math.max(MIN_TOTAL_PRODUCTS, slots.length);
+        while (slots.length < total) {
+            slots.push({ pid: getRandomElement(provinces), key: getRandomElement(subKeys) });
+        }
+        const plan = shuffle(slots);
+        const categories = [...new Set(pools.map((x) => x.category))];
+
+        // 3. Xóa sản phẩm cũ và tạo mới
         console.log('🗑️ Đang xóa toàn bộ sản phẩm cũ...');
         await Product.deleteMany({});
 
-        console.log(`⚙️ Đang tạo ${TOTAL_PRODUCTS} sản phẩm...`);
+        console.log(`⚙️ Đang tạo ${total} sản phẩm (${provinces.length} tỉnh/thành x ${subKeys.length} loại thuộc ${categories.length} danh mục, tối thiểu ${PER_SUB} mỗi ô)...`);
         const now = Date.now();
         const productsData = [];
         let sellerQueue = [];
 
-        for (let i = 0; i < TOTAL_PRODUCTS; i++) {
+        for (let i = 0; i < total; i++) {
             if (sellerQueue.length === 0) sellerQueue = shuffle(sellers);
             const seller = sellerQueue.pop();
             sellerCount.set(String(seller._id), sellerCount.get(String(seller._id)) + 1);
 
-            const { category, item, images } = getRandomElement(pools);
+            const { pid, key } = plan[i];
+            const { category, item, images, subcategory } = getRandomElement(poolsBySub.get(key));
 
             const title = Math.random() > 0.4
                 ? `${getRandomElement(prefixes)} ${item.name}`
@@ -711,8 +951,9 @@ const runSeeder = async () => {
                 description: parts.join(' '),
                 price,
                 category,
+                subcategory,
                 condition,
-                location: getRandomElement(locations),
+                ...areaFields(pid),
                 images: productImages,
                 tags: [category.toLowerCase(), item.tag, 'pass đồ', 'sinh viên'],
                 status: Math.random() > 0.15 ? 'Available' : 'Sold',
@@ -728,6 +969,13 @@ const runSeeder = async () => {
         const imgStats = { 3: 0, 4: 0 };
         productsData.forEach((p) => { imgStats[p.images.length] = (imgStats[p.images.length] || 0) + 1; });
         console.log(`\n🖼️  Số ảnh mỗi sản phẩm: 3 ảnh = ${imgStats[3]}, 4 ảnh = ${imgStats[4]}, sản phẩm có dưới ${MIN_IMAGES} ảnh = ${productsData.filter((p) => p.images.length < MIN_IMAGES).length}`);
+
+        if (provinces[0] !== null) {
+            const perProvince = new Map();
+            productsData.forEach((p) => perProvince.set(p.location, (perProvince.get(p.location) || 0) + 1));
+            const counts = [...perProvince.values()];
+            console.log(`🗺️  Phủ ${perProvince.size}/${provinces.length} tỉnh/thành, mỗi tỉnh ${Math.min(...counts)}-${Math.max(...counts)} sản phẩm`);
+        }
 
         console.log('\n📊 Số sản phẩm mỗi người bán:');
         for (const u of sellers) {

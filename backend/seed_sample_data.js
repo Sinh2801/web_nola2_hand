@@ -46,6 +46,9 @@ const Message = require('./models/Message');
 const Notification = require('./models/Notification');
 const NotificationSettings = require('./models/NotificationSettings');
 const Post = require('./models/Post');
+const { PROVINCES, SCHOOLS } = require('./config/schools');
+const { provinceIdOfLocation } = require('./utils/locationProvince');
+const PRODUCT_LOCATIONS = require('./utils/provinces');
 const ProductView = require('./models/ProductView');
 const SearchHistory = require('./models/SearchHistory');
 const Story = require('./models/Story');
@@ -60,7 +63,8 @@ const COUNT = {
     offers: 220,
     productComments: 600,
     postComments: 200,
-    posts: 120,
+    posts: 120,           // tổng số bài đăng tối thiểu
+    postsPerProvince: Number(process.env.SEED_POSTS_PER_PROVINCE) || 6, // mỗi tỉnh/thành có ít nhất ngần này bài
     views: 2500,
     searches: 300,
     stories: 40,
@@ -708,18 +712,32 @@ async function seedReviews() {
 
 // 9. Post (bài đăng gắn với sản phẩm)
 async function seedPosts() {
-    const chosen = sample(ctx.products.filter((p) => ctx.userById.has(sid(p.userId)) && p.images && p.images.length), COUNT.posts);
+    // Bài đăng lấy khu vực theo Product.location (tỉnh/thành) để bộ lọc theo tỉnh có bài ở MỌI tỉnh
+    const usable = ctx.products.filter((p) => ctx.userById.has(sid(p.userId)) && p.images && p.images.length);
+    const byProvince = new Map(PROVINCES.map((pr) => [pr.id, []]));
+    usable.forEach((p) => { const pid = provinceIdOfLocation(p.location); if (pid) byProvince.get(pid).push(p); });
+    const picked = new Set();
+    for (const list of byProvince.values()) sample(list, COUNT.postsPerProvince).forEach((p) => picked.add(sid(p._id)));
+    const rest = usable.filter((p) => !picked.has(sid(p._id)));
+    sample(rest, Math.max(0, COUNT.posts - picked.size)).forEach((p) => picked.add(sid(p._id)));
+    const chosen = usable.filter((p) => picked.has(sid(p._id)));
+    const schoolsOf = (pid) => SCHOOLS.filter((s) => s.provinceId === pid);
     const docs = chosen.map((p) => {
         const tagify = (t) => String(t).toLowerCase().replace(/\s+/g, '');
         const tags = [...new Set([tagify(p.category), ...(p.tags || []).map(tagify), 'passđồ', 'sinhviên'])]
             .filter(Boolean).slice(0, 5);
         const likes = sample(ctx.people.filter((u) => sid(u) !== sid(p.userId)), rand(0, 12)).map((u) => u._id);
         const createdAt = pastTime(HOUR, 60 * DAY);
+        const areaProvinceId = provinceIdOfLocation(p.location) || 'hcm';
+        const areaSchools = schoolsOf(areaProvinceId);
+        const areaSchool = areaSchools.length ? pick(areaSchools) : null;
+        const areaName = (PROVINCES.find((x) => x.id === areaProvinceId) || {}).name || p.location;
+        const postPlace = areaProvinceId === 'hcm' ? pick(POST_LOCATIONS) : (areaSchool ? `${areaSchool.name}, ${areaName}` : areaName);
         return {
             _id: oid(), userId: p.userId, productId: p._id,
             images: p.images.slice(0, 4), videos: [],
             caption: `Pass lại ${p.title} giá ${money(p.price)}đ. Ai cần ib mình nhé! ${tags.map((t) => `#${t}`).join(' ')}`,
-            hashtags: tags, mentions: [], location: pick(POST_LOCATIONS), price: p.price,
+            hashtags: tags, mentions: [], location: postPlace, provinceId: areaProvinceId, schoolId: areaSchool ? areaSchool.id : null, price: p.price,
             category: CAT_EN[p.category] || 'Other', condition: p.condition,
             status: p.status === 'Sold' ? 'sold' : 'available',
             likes, likeCount: likes.length, commentCount: 0, shareCount: rand(0, 6), viewCount: rand(20, 600),
@@ -871,7 +889,7 @@ async function seedSearches() {
         const filters = {};
         if (chance(0.35)) filters.category = pick(Object.keys(CAT_EN));
         if (chance(0.25)) filters.maxPrice = pick([100000, 200000, 500000, 1000000]);
-        if (chance(0.2)) filters.location = pick(['Campus', 'Dormitory', 'Nearby']);
+        if (chance(0.2)) filters.location = pick(PRODUCT_LOCATIONS);
         docs.push({ _id: oid(), userId: u._id, searchTerm: term, filters, resultCount: rand(0, 40), createdAt: D(pastTime(HOUR, 45 * DAY)) });
     }
     return insertDocs(SearchHistory, docs);

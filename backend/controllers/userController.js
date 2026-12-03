@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const { isValidSchool, isValidProvince, provinceOfSchool } = require('../config/schools');
 const Product = require('../models/Product');
 const Order = require('../models/Order');
 const Offer = require('../models/Offer');
@@ -37,7 +38,7 @@ exports.getUserProfile = async (req, res) => {
 // @access  Private
 exports.updateProfile = async (req, res) => {
   try {
-    const { name, phone, address, avatar, bio, nickname } = req.body;
+    const { name, phone, address, avatar, bio, nickname, schoolId, provinceId } = req.body;
     const user = await User.findById(req.user.id);
 
     if (name) user.name = name;
@@ -46,6 +47,14 @@ exports.updateProfile = async (req, res) => {
     if (avatar) user.avatar = avatar;
     if (bio !== undefined) user.bio = bio;
     if (nickname !== undefined) user.nickname = nickname;
+    // Khu vực: tỉnh/thành phố và trường (trường có thể để trống). Chọn trường thì tỉnh theo trường đó.
+    if (provinceId && isValidProvince(provinceId)) user.provinceId = provinceId;
+    if (schoolId === '' || schoolId === null) {
+      user.schoolId = null;
+    } else if (schoolId && isValidSchool(schoolId)) {
+      user.schoolId = schoolId;
+      user.provinceId = provinceOfSchool(schoolId);
+    }
 
     await user.save();
 
@@ -68,7 +77,7 @@ exports.updateProfile = async (req, res) => {
 exports.getMyProducts = async (req, res) => {
   try {
     const products = await Product.find({ userId: req.user.id })
-      .sort({ createdAt: -1 });
+        .sort({ createdAt: -1 });
     res.json({
       success: true,
       data: products
@@ -123,7 +132,7 @@ exports.removeFromFavorites = async (req, res) => {
     const user = await User.findById(req.user.id);
 
     user.favorites = user.favorites.filter(
-      id => id.toString() !== productId
+        id => id.toString() !== productId
     );
     await user.save();
 
@@ -193,9 +202,9 @@ exports.getUserPublicProfile = async (req, res) => {
   try {
     const { userId } = req.params;
     const user = await User.findById(userId)
-      .select('-password -verificationToken -resetPasswordToken -resetPasswordExpire')
-      .populate('followers', 'name avatar')
-      .populate('following', 'name avatar');
+        .select('-password -verificationToken -resetPasswordToken -resetPasswordExpire')
+        .populate('followers', 'name avatar')
+        .populate('following', 'name avatar');
 
     if (!user) {
       return res.status(404).json({
@@ -257,10 +266,10 @@ exports.getUserProducts = async (req, res) => {
     }
 
     const products = await Product.find(query)
-      .populate('userId', 'name avatar')
-      .sort({ createdAt: -1 })
-      .limit(Number(limit))
-      .skip((page - 1) * limit);
+        .populate('userId', 'name avatar')
+        .sort({ createdAt: -1 })
+        .limit(Number(limit))
+        .skip((page - 1) * limit);
 
     const total = await Product.countDocuments(query);
 
@@ -325,12 +334,12 @@ exports.followUser = async (req, res) => {
     // Create notification
     const io = req.app.get('io');
     await createAndEmitNotification(
-      io,
-      userId,
-      'user_followed',
-      'Có người theo dõi bạn',
-      `${currentUser.name} đã bắt đầu theo dõi bạn`,
-      { followerId: currentUserId, followerName: currentUser.name }
+        io,
+        userId,
+        'user_followed',
+        'Có người theo dõi bạn',
+        `${currentUser.name} đã bắt đầu theo dõi bạn`,
+        { followerId: currentUserId, followerName: currentUser.name }
     );
 
     res.json({
@@ -377,10 +386,10 @@ exports.unfollowUser = async (req, res) => {
 
     // Remove from following and followers
     userToUnfollow.followers = userToUnfollow.followers.filter(
-      id => id.toString() !== currentUserId
+        id => id.toString() !== currentUserId
     );
     currentUser.following = currentUser.following.filter(
-      id => id.toString() !== userId
+        id => id.toString() !== userId
     );
 
     await userToUnfollow.save();
@@ -415,7 +424,7 @@ exports.getSellerStats = async (req, res) => {
     // Calculate date range
     const now = new Date();
     let startDate = null;
-    
+
     switch (timeRange) {
       case 'week':
         startDate = new Date(now.setDate(now.getDate() - 7));
@@ -442,7 +451,7 @@ exports.getSellerStats = async (req, res) => {
     const soldProducts = await Product.countDocuments({ userId, status: 'Sold', ...dateFilter });
 
     // Total views
-    const totalViews = await ProductView.countDocuments({ 
+    const totalViews = await ProductView.countDocuments({
       productId: { $in: productIds },
       ...dateFilter
     });
@@ -598,9 +607,9 @@ exports.getSellerStats = async (req, res) => {
 
     // Top products by views
     const topProductsByViews = await Product.find({ userId })
-      .sort({ viewCount: -1 })
-      .limit(5)
-      .select('title images price viewCount favoriteCount category');
+        .sort({ viewCount: -1 })
+        .limit(5)
+        .select('title images price viewCount favoriteCount category');
 
     // Conversion rates
     const conversionRates = {
@@ -640,7 +649,7 @@ exports.getSellerStats = async (req, res) => {
       const stats = reviewStats[0];
       reviewData.averageRating = Math.round((stats.averageRating || 0) * 10) / 10;
       reviewData.totalReviews = stats.totalReviews || 0;
-      
+
       // Calculate rating distribution
       if (stats.ratingDistribution) {
         stats.ratingDistribution.forEach(rating => {
