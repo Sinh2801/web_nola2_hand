@@ -68,7 +68,7 @@ exports.updateProfile = async (req, res) => {
 exports.getMyProducts = async (req, res) => {
   try {
     const products = await Product.find({ userId: req.user.id })
-      .sort({ createdAt: -1 });
+        .sort({ createdAt: -1 });
     res.json({
       success: true,
       data: products
@@ -123,7 +123,7 @@ exports.removeFromFavorites = async (req, res) => {
     const user = await User.findById(req.user.id);
 
     user.favorites = user.favorites.filter(
-      id => id.toString() !== productId
+        id => id.toString() !== productId
     );
     await user.save();
 
@@ -193,9 +193,9 @@ exports.getUserPublicProfile = async (req, res) => {
   try {
     const { userId } = req.params;
     const user = await User.findById(userId)
-      .select('-password -verificationToken -resetPasswordToken -resetPasswordExpire')
-      .populate('followers', 'name avatar')
-      .populate('following', 'name avatar');
+        .select('-password -verificationToken -resetPasswordToken -resetPasswordExpire')
+        .populate('followers', 'name avatar')
+        .populate('following', 'name avatar');
 
     if (!user) {
       return res.status(404).json({
@@ -257,10 +257,10 @@ exports.getUserProducts = async (req, res) => {
     }
 
     const products = await Product.find(query)
-      .populate('userId', 'name avatar')
-      .sort({ createdAt: -1 })
-      .limit(Number(limit))
-      .skip((page - 1) * limit);
+        .populate('userId', 'name avatar')
+        .sort({ createdAt: -1 })
+        .limit(Number(limit))
+        .skip((page - 1) * limit);
 
     const total = await Product.countDocuments(query);
 
@@ -325,12 +325,12 @@ exports.followUser = async (req, res) => {
     // Create notification
     const io = req.app.get('io');
     await createAndEmitNotification(
-      io,
-      userId,
-      'user_followed',
-      'Có người theo dõi bạn',
-      `${currentUser.name} đã bắt đầu theo dõi bạn`,
-      { followerId: currentUserId, followerName: currentUser.name }
+        io,
+        userId,
+        'user_followed',
+        'Có người theo dõi bạn',
+        `${currentUser.name} đã bắt đầu theo dõi bạn`,
+        { followerId: currentUserId, followerName: currentUser.name }
     );
 
     res.json({
@@ -377,10 +377,10 @@ exports.unfollowUser = async (req, res) => {
 
     // Remove from following and followers
     userToUnfollow.followers = userToUnfollow.followers.filter(
-      id => id.toString() !== currentUserId
+        id => id.toString() !== currentUserId
     );
     currentUser.following = currentUser.following.filter(
-      id => id.toString() !== userId
+        id => id.toString() !== userId
     );
 
     await userToUnfollow.save();
@@ -403,113 +403,78 @@ exports.unfollowUser = async (req, res) => {
 };
 
 // @desc    Get seller stats
-// @route   GET /api/users/:userId/seller-stats
+// @route   GET /api/users/:userId/seller-stats?timeRange=month  hoặc  ?from=YYYY-MM-DD&to=YYYY-MM-DD
 // @access  Private
 exports.getSellerStats = async (req, res) => {
   try {
     const { userId } = req.params;
-    const { timeRange = 'month' } = req.query; // 'week', 'month', 'year', 'all'
+    const { timeRange = 'month', from, to } = req.query;
     const Payment = require('../models/Payment');
-    const Review = require('../models/Review');
 
-    // Calculate date range
+    const TZ = 'Asia/Ho_Chi_Minh';
+    const DAY = 24 * 60 * 60 * 1000;
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    const bad = (message) => res.status(400).json({ success: false, message });
+
+    // ===== Khoảng thời gian =====
     const now = new Date();
     let startDate = null;
-    
-    switch (timeRange) {
-      case 'week':
-        startDate = new Date(now.setDate(now.getDate() - 7));
-        break;
-      case 'month':
-        startDate = new Date(now.setMonth(now.getMonth() - 1));
-        break;
-      case 'year':
-        startDate = new Date(now.setFullYear(now.getFullYear() - 1));
-        break;
-      default:
-        startDate = null;
+    let endDate = now;
+    let customRange = null;
+
+    if (from || to) {
+      if (!dateRe.test(from || '') || !dateRe.test(to || '')) return bad('Khoảng ngày không hợp lệ');
+      startDate = new Date(`${from}T00:00:00+07:00`);                       // 00:00 giờ VN của ngày bắt đầu
+      endDate = new Date(new Date(`${to}T00:00:00+07:00`).getTime() + DAY); // gồm cả ngày kết thúc
+      if (isNaN(startDate) || isNaN(endDate)) return bad('Ngày không hợp lệ');
+      if (startDate >= endDate) return bad('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc');
+      customRange = { from, to };
+    } else {
+      startDate = new Date(now);
+      switch (timeRange) {
+        case 'week': startDate.setDate(startDate.getDate() - 7); break;
+        case 'month': startDate.setMonth(startDate.getMonth() - 1); break;
+        case 'year': startDate.setFullYear(startDate.getFullYear() - 1); break;
+        default: startDate = null; // 'all'
+      }
     }
 
-    const dateFilter = startDate ? { createdAt: { $gte: startDate } } : {};
+    const dateFilter = startDate ? { createdAt: { $gte: startDate, $lt: endDate } } : {};
+    const paidAtFilter = startDate ? { confirmedAt: { $gte: startDate, $lt: endDate } } : {};
 
-    // Get user's products
-    const products = await Product.find({ userId, ...dateFilter });
+    // ===== Sản phẩm & đơn của người bán (toàn bộ, không lọc ngày) =====
+    const products = await Product.find({ userId }).select('favoriteCount').lean();
     const productIds = products.map(p => p._id);
+    const sellerOrderIds = (await Order.find({ sellerId: userId }).select('_id').lean()).map(o => o._id);
 
-    // Calculate basic stats
-    const totalProducts = await Product.countDocuments({ userId });
-    const availableProducts = await Product.countDocuments({ userId, status: 'Available' });
-    const soldProducts = await Product.countDocuments({ userId, status: 'Sold', ...dateFilter });
-
-    // Total views
-    const totalViews = await ProductView.countDocuments({ 
-      productId: { $in: productIds },
-      ...dateFilter
-    });
-
-    // Total favorites (sum of favoriteCount from products)
+    const [
+      totalProducts, availableProducts, soldProducts,
+      totalViews, totalMessages, totalOffers, totalOrders
+    ] = await Promise.all([
+      Product.countDocuments({ userId }),
+      Product.countDocuments({ userId, status: 'Available' }),
+      Product.countDocuments({ userId, status: 'Sold', ...dateFilter }),
+      ProductView.countDocuments({ productId: { $in: productIds }, ...dateFilter }),
+      Message.countDocuments({ receiverId: userId, ...dateFilter }),
+      Offer.countDocuments({ sellerId: userId, ...dateFilter }),
+      Order.countDocuments({ sellerId: userId, ...dateFilter })
+    ]);
     const totalFavorites = products.reduce((sum, p) => sum + (p.favoriteCount || 0), 0);
 
-    // Total messages
-    const totalMessages = await Message.countDocuments({
-      receiverId: userId,
-      ...dateFilter
-    });
+    // ===== Doanh thu: giao dịch đã xác nhận, tính theo ngày xác nhận (giống admin) =====
+    const base = { orderId: { $in: sellerOrderIds }, status: 'confirmed' };
+    const confirmedMatch = { ...base, ...paidAtFilter };
+    const recent = (ms) => ({ ...base, confirmedAt: { $gte: new Date(Date.now() - ms) } });
+    // Mốc có sẵn: biểu đồ ngày = 30 ngày gần nhất, tháng = 12 tháng gần nhất.
+    // Tùy chỉnh: đúng khoảng đã chọn.
+    const dailyMatch = customRange ? confirmedMatch : recent(30 * DAY);
+    const monthlyMatch = customRange ? confirmedMatch : recent(365 * DAY);
 
-    // Total offers
-    const totalOffers = await Offer.countDocuments({
-      sellerId: userId,
-      ...dateFilter
-    });
-
-    // Total orders
-    const totalOrders = await Order.countDocuments({
-      sellerId: userId,
-      ...dateFilter
-    });
-
-    // Get orders for revenue calculation
-    const orders = await Order.find({
-      sellerId: userId,
-      ...dateFilter
-    }).populate('productId', 'title category');
-
-    // Total revenue from confirmed payments
-    const orderIds = orders.map(o => o._id);
-    const confirmedPayments = await Payment.find({
-      orderId: { $in: orderIds },
-      status: 'confirmed'
-    });
-    const totalRevenue = confirmedPayments.reduce((sum, payment) => sum + payment.amount, 0);
-
-    // Revenue by time period (daily for last 30 days, monthly for last 12 months)
-    const dailyRevenue = await Payment.aggregate([
-      {
-        $match: {
-          orderId: { $in: orderIds },
-          status: 'confirmed',
-          confirmedAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) }
-        }
-      },
-      {
-        $lookup: {
-          from: 'orders',
-          localField: 'orderId',
-          foreignField: '_id',
-          as: 'order'
-        }
-      },
-      { $unwind: '$order' },
-      {
-        $match: {
-          'order.sellerId': new mongoose.Types.ObjectId(userId)
-        }
-      },
+    const groupByDate = (match, format) => Payment.aggregate([
+      { $match: match },
       {
         $group: {
-          _id: {
-            $dateToString: { format: '%Y-%m-%d', date: '$confirmedAt' }
-          },
+          _id: { $dateToString: { format, date: '$confirmedAt', timezone: TZ } },
           revenue: { $sum: '$amount' },
           count: { $sum: 1 }
         }
@@ -517,180 +482,87 @@ exports.getSellerStats = async (req, res) => {
       { $sort: { _id: 1 } }
     ]);
 
-    const monthlyRevenue = await Payment.aggregate([
-      {
-        $match: {
-          orderId: { $in: orderIds },
-          status: 'confirmed',
-          confirmedAt: { $gte: new Date(Date.now() - 365 * 24 * 60 * 60 * 1000) }
-        }
-      },
-      {
-        $lookup: {
-          from: 'orders',
-          localField: 'orderId',
-          foreignField: '_id',
-          as: 'order'
-        }
-      },
+    const productLookup = [
+      { $lookup: { from: 'orders', localField: 'orderId', foreignField: '_id', as: 'order' } },
       { $unwind: '$order' },
-      {
-        $match: {
-          'order.sellerId': new mongoose.Types.ObjectId(userId)
-        }
-      },
-      {
-        $group: {
-          _id: {
-            $dateToString: { format: '%Y-%m', date: '$confirmedAt' }
-          },
-          revenue: { $sum: '$amount' },
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { _id: 1 } }
+      { $lookup: { from: 'products', localField: 'order.productId', foreignField: '_id', as: 'product' } },
+      { $unwind: '$product' }
+    ];
+
+    const [
+      revenueResult, dailyRevenue, monthlyRevenue, topProductsByRevenue, revenueByCategory, topProductsByViews
+    ] = await Promise.all([
+      Payment.aggregate([
+        { $match: confirmedMatch },
+        { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
+      ]),
+      groupByDate(dailyMatch, '%Y-%m-%d'),
+      groupByDate(monthlyMatch, '%Y-%m'),
+      Payment.aggregate([
+        { $match: confirmedMatch },
+        ...productLookup,
+        {
+          $group: {
+            _id: '$product._id',
+            title: { $first: '$product.title' },
+            images: { $first: '$product.images' },
+            category: { $first: '$product.category' },
+            revenue: { $sum: '$amount' },
+            count: { $sum: 1 }
+          }
+        },
+        { $sort: { revenue: -1 } },
+        { $limit: 10 }
+      ]),
+      Payment.aggregate([
+        { $match: confirmedMatch },
+        ...productLookup,
+        { $group: { _id: '$product.category', revenue: { $sum: '$amount' }, count: { $sum: 1 } } },
+        { $sort: { revenue: -1 } }
+      ]),
+      Product.find({ userId })
+          .sort({ viewCount: -1 })
+          .limit(5)
+          .select('title images price viewCount favoriteCount category')
     ]);
 
-    // Top products by revenue (sold products)
-    const topProductsByRevenue = await Payment.aggregate([
-      {
-        $match: {
-          orderId: { $in: orderIds },
-          status: 'confirmed'
-        }
-      },
-      {
-        $lookup: {
-          from: 'orders',
-          localField: 'orderId',
-          foreignField: '_id',
-          as: 'order'
-        }
-      },
-      { $unwind: '$order' },
-      {
-        $match: {
-          'order.sellerId': new mongoose.Types.ObjectId(userId)
-        }
-      },
-      {
-        $lookup: {
-          from: 'products',
-          localField: 'order.productId',
-          foreignField: '_id',
-          as: 'product'
-        }
-      },
-      { $unwind: '$product' },
-      {
-        $group: {
-          _id: '$product._id',
-          title: { $first: '$product.title' },
-          images: { $first: '$product.images' },
-          category: { $first: '$product.category' },
-          revenue: { $sum: '$amount' },
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { revenue: -1 } },
-      { $limit: 10 }
-    ]);
-
-    // Top products by views
-    const topProductsByViews = await Product.find({ userId })
-      .sort({ viewCount: -1 })
-      .limit(5)
-      .select('title images price viewCount favoriteCount category');
+    const totalRevenue = revenueResult[0]?.total || 0;
+    const totalTransactions = revenueResult[0]?.count || 0;
 
     // Conversion rates
     const conversionRates = {
       viewToOffer: totalViews > 0 ? ((totalOffers / totalViews) * 100).toFixed(2) : 0,
       offerToOrder: totalOffers > 0 ? ((totalOrders / totalOffers) * 100).toFixed(2) : 0,
-      orderToPayment: totalOrders > 0 ? ((confirmedPayments.length / totalOrders) * 100).toFixed(2) : 0,
-      overall: totalViews > 0 ? ((confirmedPayments.length / totalViews) * 100).toFixed(2) : 0
+      orderToPayment: totalOrders > 0 ? ((totalTransactions / totalOrders) * 100).toFixed(2) : 0,
+      overall: totalViews > 0 ? ((totalTransactions / totalViews) * 100).toFixed(2) : 0
     };
 
-    // Review stats
-    const reviewStats = await Review.aggregate([
-      {
-        $match: {
-          reviewedUserId: new mongoose.Types.ObjectId(userId),
-          ...dateFilter
-        }
-      },
+    // ===== Đánh giá =====
+    const reviewAgg = await Review.aggregate([
+      { $match: { reviewedUserId: new mongoose.Types.ObjectId(userId), ...dateFilter } },
       {
         $group: {
           _id: null,
           averageRating: { $avg: '$rating' },
           totalReviews: { $sum: 1 },
-          ratingDistribution: {
-            $push: '$rating'
-          }
+          ratingDistribution: { $push: '$rating' }
         }
       }
     ]);
 
-    let reviewData = {
+    const reviewData = {
       averageRating: 0,
       totalReviews: 0,
       ratingDistribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }
     };
-
-    if (reviewStats.length > 0) {
-      const stats = reviewStats[0];
-      reviewData.averageRating = Math.round((stats.averageRating || 0) * 10) / 10;
-      reviewData.totalReviews = stats.totalReviews || 0;
-      
-      // Calculate rating distribution
-      if (stats.ratingDistribution) {
-        stats.ratingDistribution.forEach(rating => {
-          if (rating >= 1 && rating <= 5) {
-            reviewData.ratingDistribution[rating] = (reviewData.ratingDistribution[rating] || 0) + 1;
-          }
-        });
-      }
+    if (reviewAgg.length > 0) {
+      const r = reviewAgg[0];
+      reviewData.averageRating = Math.round((r.averageRating || 0) * 10) / 10;
+      reviewData.totalReviews = r.totalReviews || 0;
+      (r.ratingDistribution || []).forEach(rating => {
+        if (rating >= 1 && rating <= 5) reviewData.ratingDistribution[rating] += 1;
+      });
     }
-
-    // Revenue by category
-    const revenueByCategory = await Payment.aggregate([
-      {
-        $match: {
-          orderId: { $in: orderIds },
-          status: 'confirmed'
-        }
-      },
-      {
-        $lookup: {
-          from: 'orders',
-          localField: 'orderId',
-          foreignField: '_id',
-          as: 'order'
-        }
-      },
-      { $unwind: '$order' },
-      {
-        $match: {
-          'order.sellerId': new mongoose.Types.ObjectId(userId)
-        }
-      },
-      {
-        $lookup: {
-          from: 'products',
-          localField: 'order.productId',
-          foreignField: '_id',
-          as: 'product'
-        }
-      },
-      { $unwind: '$product' },
-      {
-        $group: {
-          _id: '$product.category',
-          revenue: { $sum: '$amount' },
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { revenue: -1 } }
-    ]);
 
     res.json({
       success: true,
@@ -704,6 +576,8 @@ exports.getSellerStats = async (req, res) => {
         totalOffers,
         totalOrders,
         totalRevenue,
+        totalTransactions,   // số giao dịch đã xác nhận (dùng cho "Trung bình mỗi đơn")
+        customRange,         // { from, to } hoặc null
         topProductsByViews,
         topProductsByRevenue,
         conversionRates,
