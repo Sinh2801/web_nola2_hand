@@ -29,6 +29,7 @@ const paymentRoutes = require('./routes/payment');
 const searchRoutes = require('./routes/search');
 const productRecommendationRoutes = require('./routes/productRecommendation');
 const postRoutes = require('./routes/post');
+const schoolRoutes = require('./routes/school');
 const storyRoutes = require('./routes/story');
 const collectionRoutes = require('./routes/collection');
 const hashtagRoutes = require('./routes/hashtag');
@@ -80,15 +81,15 @@ io.on('connection', (socket) => {
     socket.join(`user-${userId}`);
     socket.userId = userId;
     if (debugSocket()) console.log(`User ${userId} joined their room`);
-    
+
     // Update user online status
     try {
       const User = require('./models/User');
-      await User.findByIdAndUpdate(userId, { 
-        isOnline: true, 
-        lastSeen: new Date() 
+      await User.findByIdAndUpdate(userId, {
+        isOnline: true,
+        lastSeen: new Date()
       });
-      
+
       // Notify other users in conversations
       socket.broadcast.emit('user-status-change', { userId, isOnline: true });
     } catch (error) {
@@ -98,17 +99,17 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', async () => {
     if (debugSocket()) console.log('Client disconnected:', socket.id);
-    
+
     // Update user offline status
     try {
       const User = require('./models/User');
       const userId = socket.userId; // We need to store userId when joining
       if (userId) {
-        await User.findByIdAndUpdate(userId, { 
-          isOnline: false, 
-          lastSeen: new Date() 
+        await User.findByIdAndUpdate(userId, {
+          isOnline: false,
+          lastSeen: new Date()
         });
-        
+
         // Notify other users in conversations
         socket.broadcast.emit('user-status-change', { userId, isOnline: false });
       }
@@ -147,11 +148,11 @@ try {
   setTimeout(async () => {
     console.log('[Cron] Running initial expiration check...');
     await runExpirationChecks();
-    
+
     console.log('[Cron] Running initial smart notifications check...');
     await runSmartNotifications();
   }, 10000); // Wait 10 seconds after server start
-  
+
   console.log('[Cron] Cron jobs initialized successfully');
 } catch (error) {
   console.warn('[Cron] node-cron not installed. Cron jobs disabled.');
@@ -178,6 +179,7 @@ app.use('/api/bankqr', bankQRRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/search', searchRoutes);
 app.use('/api/posts', postRoutes);
+app.use('/api/schools', schoolRoutes);
 app.use('/api/stories', storyRoutes);
 app.use('/api/collections', collectionRoutes);
 app.use('/api/hashtags', hashtagRoutes);
@@ -189,6 +191,7 @@ app.use('/api/seller-bankqr', sellerBankQRRoutes);
 app.use('/api/seller-trust', sellerTrustRoutes);
 app.use('/api/vip', vipRoutes);
 app.use('/api/cart', cartRoutes);
+
 // Health check
 app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'OK', message: 'Server is running' });
@@ -208,37 +211,33 @@ app.use('*', (req, res) => {
 
 // MongoDB connection
 mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/nola2hand')
-.then(() => {
-  console.log('MongoDB connected successfully');
-  
-  // Start server
-  const PORT = process.env.PORT || 5000;
-  server.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-  })
-  .on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-      console.error('\n❌ ERROR: Port', PORT, 'is already in use!');
-      console.error('\n📋 Solutions:');
-      console.error('   1. Run KILL_PORT_5000.bat to free the port');
-      console.error('   2. Close all terminal windows running backend');
-      console.error('   3. Check Task Manager for node.exe processes');
-      console.error('   4. Or change PORT in backend/.env file\n');
-      console.error('Current processes on port', PORT + ':');
-      console.error('   Run: netstat -ano | findstr :' + PORT);
-    } else {
-      console.error('Server error:', err);
-    }
-    process.exit(1);
-  });
-})
-.catch((err) => {
-  console.error('MongoDB connection error:', err);
-  process.exit(1);
-});
+    .then(() => {
+      console.log('MongoDB connected successfully');
+
+      // Start server
+      const PORT = process.env.PORT || 5000;
+      server.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+      })
+          .on('error', (err) => {
+            if (err.code === 'EADDRINUSE') {
+              console.error('\n❌ ERROR: Port', PORT, 'is already in use!');
+              console.error('\n📋 Solutions:');
+              console.error('   1. Run KILL_PORT_5000.bat to free the port');
+              console.error('   2. Close all terminal windows running backend');
+              console.error('   3. Check Task Manager for node.exe processes');
+              console.error('   4. Or change PORT in backend/.env file\n');
+              console.error('Current processes on port', PORT + ':');
+              console.error('   Run: netstat -ano | findstr :' + PORT);
+            } else {
+              console.error('Server error:', err);
+            }
+            process.exit(1);
+          });
+    })
+    .catch((err) => {
+      console.error('MongoDB connection error:', err);
+      process.exit(1);
+    });
 
 module.exports = { app, io };
-
-
-
-

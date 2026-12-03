@@ -14,6 +14,8 @@ import { addToCompare } from '../pages/CompareProducts'
 import Toast from '../components/Toast'
 import ReportModal from '../components/ReportModal'
 import AddToCartButton from '../components/AddToCartButton'
+import { locationLabel } from '../utils/format'
+import { getProductSubcategoryLabel } from '../utils/productSubcategories'
 
 export default function ProductDetail() {
   const { id } = useParams()
@@ -322,6 +324,11 @@ export default function ProductDetail() {
                   <span className="px-2.5 py-0.5 bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-xs font-bold rounded-full uppercase tracking-wider">
                     {product.category}
                   </span>
+                        {product.subcategory && (
+                          <span className="px-2.5 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 text-xs font-semibold rounded-full">
+                            {getProductSubcategoryLabel(product.category, product.subcategory)}
+                          </span>
+                        )}
                         <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full uppercase tracking-wider ${
                             product.status === 'Available'
                                 ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
@@ -351,10 +358,7 @@ export default function ProductDetail() {
                       <div className="bg-white dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm">
                         <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-1">Khu vực</p>
                         <p className="text-sm font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
-                          {product.location === 'Campus' ? '🏫' : product.location === 'Dormitory' ? '🏠' : '📍'} {
-                          product.location === 'Campus' ? 'Khuôn viên' :
-                              product.location === 'Dormitory' ? 'Ký túc xá' : 'Lân cận'
-                        }
+                          📍 {locationLabel(product.location)}
                         </p>
                       </div>
                     </div>
@@ -436,8 +440,8 @@ export default function ProductDetail() {
                                 {isFavorite ? '❤️ Đã lưu' : '🤍 Yêu thích'}
                               </button>
                               <button
-                                  onClick={() => {
-                                    const result = addToCompare(id);
+                                  onClick={async () => {
+                                    const result = await addToCompare(id);
                                     setToastTitle(result.success ? 'Đã thêm thành công' : 'Không thể thêm');
                                     setToastType(result.success ? 'success' : 'warning');
                                     setToastMessage(result.message);
@@ -552,7 +556,7 @@ export default function ProductDetail() {
                 onClose={() => setShowOfferModal(false)}
                 onOfferCreated={(offer) => {
                   console.log('Offer created:', offer);
-                  navigate('/orders');
+                  navigate('/offers?type=sent');
                 }}
             />
         )}

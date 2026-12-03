@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, useLocation } from 'react-router-dom'
 import { fetchProducts } from '../store/slices/productSlice'
 import SearchAutocomplete from '../components/SearchAutocomplete'
 import api from '../utils/api'
 import VipBadge, { vipCardClass } from '../components/VipBadge'
+import { locationLabel, VIETNAM_PROVINCES } from '../utils/format'
+import { getProductSubcategoryLabel, PRODUCT_SUBCATEGORIES } from '../utils/productSubcategories'
 
 export default function Products() {
   const dispatch = useDispatch()
@@ -29,6 +31,8 @@ export default function Products() {
 
   const [filters, setFilters] = useState(getInitialFilters)
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
+  const [showLocationOptions, setShowLocationOptions] = useState(false)
+  const locationFilterRef = useRef(null)
   const [priceRange, setPriceRange] = useState([0, 10000000]) // Min và Max giá
   // --- Semantic Search state ---
   const [semanticResults, setSemanticResults] = useState(null)
@@ -36,75 +40,8 @@ export default function Products() {
   const [semanticQuery, setSemanticQuery] = useState('')
   const [semanticAiEnabled, setSemanticAiEnabled] = useState(false)
   
-  // Subcategories cho tất cả các danh mục
-  const categorySubcategories = {
-    'Điện tử': [
-      { value: '', label: 'Tất cả loại điện tử' },
-      { value: 'điện thoại smartphone iphone android', label: 'Điện thoại' },
-      { value: 'máy tính bảng tablet ipad', label: 'Máy tính bảng' },
-      { value: 'laptop máy tính xách tay notebook', label: 'Laptop' },
-      { value: 'máy tính để bàn desktop pc', label: 'Máy tính để bàn' },
-      { value: 'máy ảnh camera máy quay camcorder', label: 'Máy ảnh, Máy quay' },
-      { value: 'tivi tv âm thanh loa speaker', label: 'Tivi, Âm thanh' },
-      { value: 'đồng hồ thông minh smartwatch thiết bị đeo', label: 'Thiết bị đeo thông minh' },
-      { value: 'màn hình monitor phụ kiện điện tử', label: 'Phụ kiện (Màn hình,...)' },
-      { value: 'ram cpu card linh kiện', label: 'Linh kiện (RAM,...)' }
-    ],
-    'Sách': [
-      { value: '', label: 'Tất cả loại sách' },
-      { value: 'giáo trình đại học môn học ngành', label: 'Sách giáo trình đại học' },
-      { value: 'tham khảo bài tập đề cương ôn thi', label: 'Sách tham khảo, bài tập, đề cương' },
-      { value: 'ngoại ngữ toeic ielts hsk', label: 'Sách ngoại ngữ (TOEIC, IELTS, HSK)' },
-      { value: 'kỹ năng sống khởi nghiệp', label: 'Sách kỹ năng sống, khởi nghiệp' },
-      { value: 'tiểu thuyết truyện light novel manga', label: 'Tiểu thuyết, truyện, light novel, manga' },
-      { value: 'tạp chí học lập trình marketing', label: 'Tạp chí, sách học lập trình, marketing' }
-    ],
-    'Quần áo': [
-      { value: '', label: 'Tất cả loại quần áo' },
-      { value: 'áo thun áo sơ mi áo khoác', label: 'Áo thun, áo sơ mi, áo khoác' },
-      { value: 'quần jeans quần tây quần thể thao', label: 'Quần jeans, quần tây, quần thể thao' },
-      { value: 'đồ mùa đông áo hoodie', label: 'Đồ mùa đông, áo hoodie' },
-      { value: 'đồng phục sinh viên áo khoác khoa áo lớp', label: 'Đồng phục sinh viên, áo khoác khoa, áo lớp' },
-      { value: 'giày dép balo túi xách', label: 'Giày, dép, balo, túi xách' },
-      { value: 'phụ kiện mũ nón đồng hồ thắt lưng', label: 'Phụ kiện: mũ, nón, đồng hồ, thắt lưng' }
-    ],
-    'Văn phòng phẩm': [
-      { value: '', label: 'Tất cả loại văn phòng phẩm' },
-      { value: 'bút bi bút chì bút highlight', label: 'Bút các loại (bút bi, bút chì, bút highlight)' },
-      { value: 'tập vở sổ tay giấy note', label: 'Tập vở, sổ tay, giấy note' },
-      { value: 'file tài liệu bìa hồ sơ kẹp giấy', label: 'File tài liệu, bìa hồ sơ, kẹp giấy' },
-      { value: 'máy tính cầm tay thước compa', label: 'Máy tính cầm tay, thước, compa' },
-      { value: 'bảng vẽ kẹp tài liệu khay để bút', label: 'Bảng vẽ, kẹp tài liệu, khay để bút' },
-      { value: 'handmade sổ bullet journal sticker', label: 'Sản phẩm handmade học tập (sổ bullet journal, sticker...)' }
-    ],
-    'Thể thao': [
-      { value: '', label: 'Tất cả loại thể thao' },
-      { value: 'bóng đá giày bóng áo đấu', label: 'Bóng đá: giày, bóng, áo đấu' },
-      { value: 'cầu lông vợt cầu túi thể thao', label: 'Cầu lông: vợt, cầu, túi thể thao' },
-      { value: 'gym yoga thảm tập găng tay dây kháng lực', label: 'Gym – Yoga: thảm tập, găng tay, dây kháng lực' },
-      { value: 'xe đạp nón bảo hiểm chai nước thể thao', label: 'Xe đạp, nón bảo hiểm, chai nước thể thao' },
-      { value: 'đồ bơi kính bơi áo khoác thể thao', label: 'Đồ bơi, kính bơi, áo khoác thể thao' },
-      { value: 'đồng hồ đếm bước dây nhảy thiết bị', label: 'Thiết bị nhỏ: đồng hồ đếm bước, dây nhảy' }
-    ],
-    'Nội thất': [
-      { value: '', label: 'Tất cả loại nội thất' },
-      { value: 'giường nệm chăn ga gối', label: 'Giường, nệm, chăn ga gối' },
-      { value: 'bàn học ghế học đèn bàn', label: 'Bàn học, ghế học, đèn bàn' },
-      { value: 'tủ quần áo kệ sách tab đầu giường', label: 'Tủ quần áo, kệ sách, tab đầu giường' },
-      { value: 'rèm cửa gương thảm trải sàn', label: 'Rèm cửa, gương, thảm trải sàn' },
-      { value: 'bàn ăn mini ghế xếp', label: 'Bàn ăn mini, ghế xếp' },
-      { value: 'tủ lạnh mini kệ chén bếp điện nhỏ', label: 'Tủ lạnh mini, kệ chén, bếp điện nhỏ' },
-      { value: 'kệ để đồ giá phơi quần áo', label: 'Kệ để đồ, giá phơi quần áo' },
-      { value: 'thùng rác kệ giày dép hộp nhựa đựng đồ', label: 'Thùng rác, kệ giày dép, hộp nhựa đựng đồ' },
-      { value: 'tranh treo tường cây cảnh nhỏ', label: 'Tranh treo tường, cây cảnh nhỏ' },
-      { value: 'đồng hồ treo đèn ngủ', label: 'Đồng hồ treo, đèn ngủ' },
-      { value: 'kệ treo tường giá đỡ điện thoại laptop', label: 'Kệ treo tường, giá đỡ điện thoại/laptop' },
-      { value: 'thảm móc treo phụ kiện decor', label: 'Thảm, móc treo, phụ kiện decor nhỏ' }
-    ]
-  }
-
   // Lấy subcategories theo category hiện tại
-  const currentSubcategories = categorySubcategories[filters.category] || []
+  const currentSubcategories = PRODUCT_SUBCATEGORIES[filters.category] || []
   const hasSubcategories = currentSubcategories.length > 0
 
   // Đọc query params từ URL khi URL thay đổi
@@ -124,6 +61,26 @@ export default function Products() {
     }
     setFilters(newFilters)
   }, [location.search])
+
+  useEffect(() => {
+    if (!showLocationOptions) return
+
+    const handleClickOutside = (event) => {
+      if (!locationFilterRef.current?.contains(event.target)) {
+        setShowLocationOptions(false)
+      }
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setShowLocationOptions(false)
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [showLocationOptions])
 
   // Fetch products khi filters thay đổi
   useEffect(() => {
@@ -147,26 +104,10 @@ export default function Products() {
       newFilters.subcategory = ''
       
       // Nếu search term đang là từ subcategory cũ, xóa nó
-      const oldCategorySubcategories = categorySubcategories[filters.category] || []
+      const oldCategorySubcategories = PRODUCT_SUBCATEGORIES[filters.category] || []
       const isSubcategorySearch = oldCategorySubcategories.some(sc => sc.value && filters.search === sc.value)
       if (isSubcategorySearch) {
         newFilters.search = ''
-      }
-    }
-    
-    // Nếu đổi subcategory, cập nhật search term
-    if (e.target.name === 'subcategory') {
-      const categorySubcats = categorySubcategories[newFilters.category] || []
-      const selectedSubcategory = categorySubcats.find(sc => sc.value === e.target.value)
-      if (selectedSubcategory && selectedSubcategory.value) {
-        newFilters.search = selectedSubcategory.value
-      } else {
-        // Nếu chọn "Tất cả loại...", xóa search term từ subcategory
-        const categorySubcatsOld = categorySubcategories[filters.category] || []
-        const isSubcategorySearch = categorySubcatsOld.some(sc => sc.value && filters.search === sc.value)
-        if (isSubcategorySearch) {
-          newFilters.search = ''
-        }
       }
     }
     
@@ -317,6 +258,7 @@ export default function Products() {
                   value={filters.subcategory}
                   onChange={handleFilterChange}
                 >
+                  <option value="">Tất cả loại {filters.category.toLowerCase()}</option>
                   {currentSubcategories.map((subcat) => (
                     <option key={subcat.value} value={subcat.value}>
                       {subcat.label}
@@ -325,18 +267,54 @@ export default function Products() {
                 </select>
               </div>
             )}
-            <div>
-              <select
-                name="location"
-                className="w-full px-4 py-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200"
-                value={filters.location}
-                onChange={handleFilterChange}
+            <div
+              ref={locationFilterRef}
+              className={`relative ${showLocationOptions ? 'z-30' : ''}`}
+            >
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={showLocationOptions}
+                aria-controls="location-filter-options"
+                onClick={() => setShowLocationOptions((isOpen) => !isOpen)}
+                className="w-full px-4 py-2 border dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200 text-left flex items-center justify-between"
               >
-                <option value="">Tất cả khu vực</option>
-                <option value="Campus">Khuôn viên</option>
-                <option value="Dormitory">Ký túc xá</option>
-                <option value="Nearby">Lân cận</option>
-              </select>
+                <span className="truncate">{filters.location || 'Tất cả khu vực'}</span>
+                <svg className="w-4 h-4 ml-2 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                  <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.09 1.03l-4.25 4.5a.75.75 0 01-1.09 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+                </svg>
+              </button>
+              {showLocationOptions && (
+                <div
+                  id="location-filter-options"
+                  role="listbox"
+                  aria-label="Chọn tỉnh thành"
+                  className="absolute left-0 top-full z-50 max-h-60 w-full overflow-y-auto border border-gray-300 bg-white py-0 shadow-sm dark:border-gray-600 dark:bg-gray-700"
+                >
+                  {[
+                    { value: '', label: 'Tất cả khu vực' },
+                    ...VIETNAM_PROVINCES.map((province) => ({ value: province, label: province }))
+                  ].map((option) => (
+                    <button
+                      key={option.value || 'all'}
+                      type="button"
+                      role="option"
+                      aria-selected={filters.location === option.value}
+                      onClick={() => {
+                        handleFilterChange({ target: { name: 'location', value: option.value } })
+                        setShowLocationOptions(false)
+                      }}
+                      className={`block w-full px-5 py-0.5 text-left text-base ${
+                        filters.location === option.value
+                          ? 'bg-blue-600 text-white hover:bg-blue-700'
+                          : 'text-gray-800 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-600'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div>
               <select
@@ -549,9 +527,13 @@ export default function Products() {
                       <h3 className="product-title font-semibold line-clamp-2 text-gray-800 dark:text-gray-200 min-h-[3rem] leading-tight mb-0">{product.title}</h3>
                       <div className="mt-auto -mt-4">
                         <p className="product-price text-primary-600 dark:text-primary-400 font-bold text-lg leading-tight mb-0.5">{formatPrice(product.price)} VNĐ</p>
+                        {product.subcategory && (
+                          <p className="text-sm text-gray-500 dark:text-gray-400">
+                            Loại: {getProductSubcategoryLabel(product.category, product.subcategory)}
+                          </p>
+                        )}
                         <p className="text-sm text-gray-500 dark:text-gray-400">
-                          {product.location === 'Campus' ? '🏫 Khuôn viên' :
-                           product.location === 'Dormitory' ? '🏠 Ký túc xá' : '📍 Lân cận'}
+                          📍 {locationLabel(product.location)}
                         </p>
                       </div>
                     </div>

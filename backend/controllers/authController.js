@@ -135,8 +135,8 @@ exports.register = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: process.env.NODE_ENV === 'development'
-          ? `Không thể gửi email xác minh: ${error.message}`
-          : 'Không thể gửi email xác minh. Vui lòng kiểm tra cấu hình email hoặc thử lại sau.'
+            ? `Không thể gửi email xác minh: ${error.message}`
+            : 'Không thể gửi email xác minh. Vui lòng kiểm tra cấu hình email hoặc thử lại sau.'
       });
     }
   } catch (error) {
@@ -384,8 +384,8 @@ exports.resendVerificationCode = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: process.env.NODE_ENV === 'development'
-          ? `Không thể gửi lại email xác minh: ${error.message}`
-          : 'Không thể gửi lại email xác minh. Vui lòng thử lại sau.'
+            ? `Không thể gửi lại email xác minh: ${error.message}`
+            : 'Không thể gửi lại email xác minh. Vui lòng thử lại sau.'
       });
     }
   } catch (error) {
@@ -499,7 +499,9 @@ exports.login = async (req, res) => {
         following: user.following || [],
         rating: user.rating || { average: 0, count: 0 },
         isShipper: user.isShipper || false,
-        shipperStatus: user.shipperStatus || 'none'
+        shipperStatus: user.shipperStatus || 'none',
+        provinceId: user.provinceId || 'hcm',
+        schoolId: user.schoolId || null
       }
     });
   } catch (error) {
@@ -618,7 +620,9 @@ exports.googleLogin = async (req, res) => {
         following: user.following || [],
         rating: user.rating || { average: 0, count: 0 },
         isShipper: user.isShipper || false,
-        shipperStatus: user.shipperStatus || 'none'
+        shipperStatus: user.shipperStatus || 'none',
+        provinceId: user.provinceId || 'hcm',
+        schoolId: user.schoolId || null
       }
     });
   } catch (error) {
@@ -765,8 +769,8 @@ exports.forgotPassword = async (req, res) => {
       return res.status(500).json({
         success: false,
         message: process.env.NODE_ENV === 'development'
-          ? `Không thể gửi email: ${error.message}`
-          : 'Không thể gửi email. Vui lòng thử lại sau.'
+            ? `Không thể gửi email: ${error.message}`
+            : 'Không thể gửi email. Vui lòng thử lại sau.'
       });
     }
   } catch (error) {

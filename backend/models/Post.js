@@ -34,6 +34,15 @@ const postSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  // Khu vực của bài đăng (xem config/schools.js): tỉnh/thành phố và (tuỳ chọn) trường đại học
+  provinceId: {
+    type: String,
+    default: null
+  },
+  schoolId: {
+    type: String,
+    default: null
+  },
   price: {
     type: Number,
     min: 0
@@ -99,6 +108,8 @@ const postSchema = new mongoose.Schema({
 postSchema.index({ userId: 1, createdAt: -1 });
 postSchema.index({ category: 1, createdAt: -1 });
 postSchema.index({ hashtags: 1 });
+postSchema.index({ schoolId: 1, status: 1, isApproved: 1, createdAt: -1 });
+postSchema.index({ provinceId: 1, status: 1, isApproved: 1, createdAt: -1 });
 postSchema.index({ status: 1, isApproved: 1, createdAt: -1 });
 postSchema.index({ caption: 'text', hashtags: 'text' });
 
@@ -111,4 +122,3 @@ postSchema.pre('save', function(next) {
 });
 
 module.exports = mongoose.model('Post', postSchema);
-

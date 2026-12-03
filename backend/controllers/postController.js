@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Product = require('../models/Product');
 const Hashtag = require('../models/Hashtag');
 const { uploadToCloudinary } = require('../utils/uploadImage');
+const { buildAreaQuery, resolvePostArea } = require('../config/schools');
 
 // Helper function to extract hashtags from text
 const extractHashtags = (text) => {
@@ -18,7 +19,7 @@ const extractMentions = async (text) => {
   const mentionRegex = /@(\w+)/g;
   const matches = [...text.matchAll(mentionRegex)];
   const usernames = matches.map(m => m[1]);
-  
+
   // Find user IDs by username/email
   const users = await User.find({
     $or: [
@@ -26,7 +27,7 @@ const extractMentions = async (text) => {
       { nickname: { $in: usernames } }
     ]
   }).select('_id');
-  
+
   return users.map(u => u._id);
 };
 
@@ -35,17 +36,17 @@ const updateHashtags = async (hashtags, postId, action = 'add') => {
   for (const tagName of hashtags) {
     if (action === 'add') {
       await Hashtag.findOneAndUpdate(
-        { name: tagName },
-        { 
-          $addToSet: { posts: postId },
-          $set: { lastUsedAt: new Date() }
-        },
-        { upsert: true, new: true }
+          { name: tagName },
+          {
+            $addToSet: { posts: postId },
+            $set: { lastUsedAt: new Date() }
+          },
+          { upsert: true, new: true }
       );
     } else {
       await Hashtag.findOneAndUpdate(
-        { name: tagName },
-        { $pull: { posts: postId } }
+          { name: tagName },
+          { $pull: { posts: postId } }
       );
     }
   }
@@ -56,12 +57,12 @@ const updateHashtags = async (hashtags, postId, action = 'add') => {
 // @access  Private
 exports.createPost = async (req, res) => {
   try {
-    const { caption, price, category, condition, location, productId } = req.body;
-    
+    const { caption, price, category, condition, location, productId, schoolId, provinceId } = req.body;
+
     // Extract hashtags and mentions
     const hashtags = extractHashtags(caption);
     const mentions = await extractMentions(caption);
-    
+
     // Fetch product if productId is provided to populate default values and copy images
     let images = [];
     let finalPrice = price;
@@ -103,10 +104,10 @@ exports.createPost = async (req, res) => {
           message: 'Tối đa 10 ảnh cho mỗi bài đăng'
         });
       }
-      
+
       try {
-        const uploadPromises = req.files.map(file => 
-          uploadToCloudinary(file.buffer, 'dnu-marketplace/posts')
+        const uploadPromises = req.files.map(file =>
+            uploadToCloudinary(file.buffer, 'dnu-marketplace/posts')
         );
         const results = await Promise.all(uploadPromises);
         images = results.map(result => result.secure_url);
@@ -123,10 +124,17 @@ exports.createPost = async (req, res) => {
         message: 'Vui lòng upload ít nhất 1 hình ảnh'
       });
     }
-    
+
+    // Khu vực của bài đăng: tỉnh/thành phố (bắt buộc, mặc định theo tác giả) và trường (tuỳ chọn).
+    // Chọn trường thì tỉnh lấy theo trường đó. Client không gửi gì thì dùng khu vực của tác giả.
+    const author = await User.findById(req.user.id).select('schoolId provinceId');
+    const { schoolId: finalSchool, provinceId: finalProvince } = resolvePostArea({ schoolId, provinceId }, author || {});
+
     // Create post
     const postData = {
       userId: req.user.id,
+      provinceId: finalProvince,
+      schoolId: finalSchool,
       images,
       caption: caption || '',
       hashtags,
@@ -138,25 +146,25 @@ exports.createPost = async (req, res) => {
       productId: productId || null,
       isApproved: true
     };
-    
+
     const post = await Post.create(postData);
-    
+
     // Update hashtags
     if (hashtags.length > 0) {
       await updateHashtags(hashtags, post._id, 'add');
     }
-    
+
     // Update user post count
     await User.findByIdAndUpdate(req.user.id, { $inc: { postCount: 1 } });
-    
+
     // Link post to product if productId provided
     if (productId) {
       await Product.findByIdAndUpdate(productId, { postId: post._id });
     }
-    
+
     // Populate and return
     await post.populate('userId', 'name avatar nickname');
-    
+
     // Send notification via Socket.IO if available
     const io = req.app.get('io');
     if (io && !post.isApproved) {
@@ -167,7 +175,7 @@ exports.createPost = async (req, res) => {
         userName: post.userId.name
       });
     }
-    
+
     res.status(201).json({
       success: true,
       data: post
@@ -192,40 +200,47 @@ exports.getPosts = async (req, res) => {
       category,
       userId,
       hashtag,
+      school,
+      nearby,
+      province,
+      region,
       sort = '-createdAt'
     } = req.query;
-    
+
     const query = { isApproved: true, status: 'available' };
-    
+
+    // Lọc theo khu vực: trường (kèm trường lân cận nếu nearby=1) > tỉnh/thành phố > miền > cả nước
+    Object.assign(query, buildAreaQuery({ school, nearby, province, region }) || {});
+
     if (category) {
       query.category = category;
     }
-    
+
     if (userId) {
       query.userId = userId;
     }
-    
+
     if (hashtag) {
       query.hashtags = hashtag.toLowerCase();
     }
-    
+
     // If user is logged in, can show personalized feed
     if (req.user) {
       // Could add logic to show posts from followed users
       // For now, show all approved posts
     }
-    
+
     const skip = (parseInt(page) - 1) * parseInt(limit);
-    
+
     const posts = await Post.find(query)
-      .populate('userId', 'name avatar nickname')
-      .populate('productId')
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit));
-    
+        .populate('userId', 'name avatar nickname')
+        .populate('productId')
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit));
+
     const total = await Post.countDocuments(query);
-    
+
     res.json({
       success: true,
       data: posts,
@@ -254,6 +269,10 @@ exports.getFollowingFeed = async (req, res) => {
       page = 1,
       limit = 10,
       category,
+      school,
+      nearby,
+      province,
+      region,
       sort = '-createdAt'
     } = req.query;
 
@@ -266,6 +285,8 @@ exports.getFollowingFeed = async (req, res) => {
       userId: { $in: [req.user.id, ...followingIds] }
     };
 
+    Object.assign(query, buildAreaQuery({ school, nearby, province, region }) || {});
+
     if (category) {
       query.category = category;
     }
@@ -273,11 +294,11 @@ exports.getFollowingFeed = async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     const posts = await Post.find(query)
-      .populate('userId', 'name avatar nickname')
-      .populate('productId')
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit));
+        .populate('userId', 'name avatar nickname')
+        .populate('productId')
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit));
 
     const total = await Post.countDocuments(query);
 
@@ -306,21 +327,21 @@ exports.getFollowingFeed = async (req, res) => {
 exports.getPost = async (req, res) => {
   try {
     const post = await Post.findById(req.params.id)
-      .populate('userId', 'name avatar nickname bio')
-      .populate('productId')
-      .populate('mentions', 'name avatar');
-    
+        .populate('userId', 'name avatar nickname bio')
+        .populate('productId')
+        .populate('mentions', 'name avatar');
+
     if (!post) {
       return res.status(404).json({
         success: false,
         message: 'Không tìm thấy bài đăng'
       });
     }
-    
+
     // Increment view count
     post.viewCount += 1;
     await post.save();
-    
+
     res.json({
       success: true,
       data: post
@@ -340,14 +361,14 @@ exports.getPost = async (req, res) => {
 exports.updatePost = async (req, res) => {
   try {
     const post = await Post.findById(req.params.id);
-    
+
     if (!post) {
       return res.status(404).json({
         success: false,
         message: 'Không tìm thấy bài đăng'
       });
     }
-    
+
     // Check ownership or admin
     if (post.userId.toString() !== req.user.id && !req.user.isAdmin && !req.user.isSuperAdmin) {
       return res.status(403).json({
@@ -355,9 +376,9 @@ exports.updatePost = async (req, res) => {
         message: 'Không có quyền chỉnh sửa bài đăng này'
       });
     }
-    
+
     const { caption, price, category, condition, location } = req.body;
-    
+
     // Handle new images if provided
     if (req.files && req.files.length > 0) {
       if (req.files.length > 10) {
@@ -366,10 +387,10 @@ exports.updatePost = async (req, res) => {
           message: 'Tối đa 10 ảnh cho mỗi bài đăng'
         });
       }
-      
+
       try {
-        const uploadPromises = req.files.map(file => 
-          uploadToCloudinary(file.buffer, 'dnu-marketplace/posts')
+        const uploadPromises = req.files.map(file =>
+            uploadToCloudinary(file.buffer, 'dnu-marketplace/posts')
         );
         const results = await Promise.all(uploadPromises);
         post.images = results.map(result => result.secure_url);
@@ -380,16 +401,16 @@ exports.updatePost = async (req, res) => {
         });
       }
     }
-    
+
     // Update old hashtags
     if (post.hashtags.length > 0) {
       await updateHashtags(post.hashtags, post._id, 'remove');
     }
-    
+
     // Extract new hashtags and mentions
     const newHashtags = extractHashtags(caption);
     const newMentions = await extractMentions(caption);
-    
+
     // Update post
     if (caption !== undefined) post.caption = caption;
     if (price !== undefined) post.price = parseFloat(price);
@@ -398,16 +419,16 @@ exports.updatePost = async (req, res) => {
     if (location) post.location = location;
     post.hashtags = newHashtags;
     post.mentions = newMentions;
-    
+
     await post.save();
-    
+
     // Update new hashtags
     if (newHashtags.length > 0) {
       await updateHashtags(newHashtags, post._id, 'add');
     }
-    
+
     await post.populate('userId', 'name avatar nickname');
-    
+
     res.json({
       success: true,
       data: post
@@ -427,14 +448,14 @@ exports.updatePost = async (req, res) => {
 exports.deletePost = async (req, res) => {
   try {
     const post = await Post.findById(req.params.id);
-    
+
     if (!post) {
       return res.status(404).json({
         success: false,
         message: 'Không tìm thấy bài đăng'
       });
     }
-    
+
     // Check ownership or admin
     if (post.userId.toString() !== req.user.id && !req.user.isAdmin && !req.user.isSuperAdmin) {
       return res.status(403).json({
@@ -442,22 +463,22 @@ exports.deletePost = async (req, res) => {
         message: 'Không có quyền xóa bài đăng này'
       });
     }
-    
+
     // Remove from hashtags
     if (post.hashtags.length > 0) {
       await updateHashtags(post.hashtags, post._id, 'remove');
     }
-    
+
     // Update user post count
     await User.findByIdAndUpdate(post.userId, { $inc: { postCount: -1 } });
-    
+
     // Remove postId from product if linked
     if (post.productId) {
       await Product.findByIdAndUpdate(post.productId, { $unset: { postId: 1 } });
     }
-    
+
     await post.deleteOne();
-    
+
     res.json({
       success: true,
       message: 'Xóa bài đăng thành công'
@@ -477,17 +498,17 @@ exports.deletePost = async (req, res) => {
 exports.likePost = async (req, res) => {
   try {
     const post = await Post.findById(req.params.id);
-    
+
     if (!post) {
       return res.status(404).json({
         success: false,
         message: 'Không tìm thấy bài đăng'
       });
     }
-    
+
     const userId = req.user.id;
     const isLiked = post.likes.includes(userId);
-    
+
     if (isLiked) {
       // Unlike
       post.likes = post.likes.filter(id => id.toString() !== userId);
@@ -495,9 +516,9 @@ exports.likePost = async (req, res) => {
       // Like
       post.likes.push(userId);
     }
-    
+
     await post.save();
-    
+
     // Send notification via Socket.IO
     const io = req.app.get('io');
     if (io && !isLiked && post.userId.toString() !== userId) {
@@ -507,7 +528,7 @@ exports.likePost = async (req, res) => {
         userName: req.user.name
       });
     }
-    
+
     res.json({
       success: true,
       data: {
@@ -530,15 +551,15 @@ exports.likePost = async (req, res) => {
 exports.getPostLikes = async (req, res) => {
   try {
     const post = await Post.findById(req.params.id)
-      .populate('likes', 'name avatar nickname');
-    
+        .populate('likes', 'name avatar nickname');
+
     if (!post) {
       return res.status(404).json({
         success: false,
         message: 'Không tìm thấy bài đăng'
       });
     }
-    
+
     res.json({
       success: true,
       data: post.likes
@@ -558,17 +579,17 @@ exports.getPostLikes = async (req, res) => {
 exports.sharePost = async (req, res) => {
   try {
     const post = await Post.findById(req.params.id);
-    
+
     if (!post) {
       return res.status(404).json({
         success: false,
         message: 'Không tìm thấy bài đăng'
       });
     }
-    
+
     post.shareCount += 1;
     await post.save();
-    
+
     // Send notification via Socket.IO
     const io = req.app.get('io');
     if (io && post.userId.toString() !== req.user.id) {
@@ -578,7 +599,7 @@ exports.sharePost = async (req, res) => {
         userName: req.user.name
       });
     }
-    
+
     res.json({
       success: true,
       data: {
@@ -601,22 +622,22 @@ exports.getUserPosts = async (req, res) => {
   try {
     const { page = 1, limit = 10 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
-    
+
     const posts = await Post.find({
       userId: req.params.userId,
       isApproved: true
     })
-      .populate('userId', 'name avatar nickname')
-      .populate('productId', 'title price')
-      .sort('-createdAt')
-      .skip(skip)
-      .limit(parseInt(limit));
-    
+        .populate('userId', 'name avatar nickname')
+        .populate('productId', 'title price')
+        .sort('-createdAt')
+        .skip(skip)
+        .limit(parseInt(limit));
+
     const total = await Post.countDocuments({
       userId: req.params.userId,
       isApproved: true
     });
-    
+
     res.json({
       success: true,
       data: posts,
@@ -641,27 +662,25 @@ exports.getUserPosts = async (req, res) => {
 // @access  Public
 exports.getPostsByHashtag = async (req, res) => {
   try {
-    const { page = 1, limit = 10 } = req.query;
+    const { page = 1, limit = 10, school, nearby, province, region } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const hashtag = req.params.hashtag.toLowerCase();
-    
-    const posts = await Post.find({
+    const hashtagQuery = {
       hashtags: hashtag,
       isApproved: true,
-      status: 'available'
-    })
-      .populate('userId', 'name avatar nickname')
-      .populate('productId', 'title price')
-      .sort('-createdAt')
-      .skip(skip)
-      .limit(parseInt(limit));
-    
-    const total = await Post.countDocuments({
-      hashtags: hashtag,
-      isApproved: true,
-      status: 'available'
-    });
-    
+      status: 'available',
+      ...(buildAreaQuery({ school, nearby, province, region }) || {})
+    };
+
+    const posts = await Post.find(hashtagQuery)
+        .populate('userId', 'name avatar nickname')
+        .populate('productId', 'title price')
+        .sort('-createdAt')
+        .skip(skip)
+        .limit(parseInt(limit));
+
+    const total = await Post.countDocuments(hashtagQuery);
+
     res.json({
       success: true,
       data: posts,
@@ -680,4 +699,3 @@ exports.getPostsByHashtag = async (req, res) => {
     });
   }
 };
-

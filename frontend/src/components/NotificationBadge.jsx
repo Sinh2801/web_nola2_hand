@@ -251,9 +251,13 @@ export default function NotificationBadge() {
   };
 
   const getNavigationPath = (notification) => {
+    if (notification.type === 'new_offer') {
+      return '/offers?type=received';
+    }
+
     // Some types shouldn't go to product even if productId exists
     const orderTypes = [
-      'offer_accepted', 'offer_rejected', 'offer_countered', 'new_offer',
+      'offer_accepted', 'offer_rejected', 'offer_countered',
       'payment_pending_review', 'payment_confirmed', 'payment_rejected', 'payment_expired',
       'new_order', 'shipper_assigned'
     ];

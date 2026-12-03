@@ -4,6 +4,8 @@ import { useSelector } from 'react-redux';
 import api from '../utils/api';
 import StarRating from '../components/StarRating';
 import FollowListModal from '../components/FollowListModal';
+import { locationLabel } from '../utils/format';
+import { getProductSubcategoryLabel } from '../utils/productSubcategories';
 
 export default function UserProfile() {
   const { userId } = useParams();
@@ -429,12 +431,15 @@ export default function UserProfile() {
                           <p className="text-lg font-bold text-red-600 dark:text-red-400 mb-2">
                             {formatPrice(product.price)} ₫
                           </p>
+                          {product.subcategory && (
+                            <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
+                              Loại: {getProductSubcategoryLabel(product.category, product.subcategory)}
+                            </p>
+                          )}
                           <div className="flex items-center justify-between text-sm text-gray-500 dark:text-gray-400">
                             <span>{formatDate(product.createdAt)}</span>
                             <span>
-                              {product.location === 'Campus' ? '🏫 Khuôn viên' :
-                               product.location === 'Dormitory' ? '🏠 Ký túc xá' :
-                               product.location === 'Nearby' ? '📍 Lân cận' : product.location}
+                              📍 {locationLabel(product.location)}
                             </span>
                           </div>
                         </div>
