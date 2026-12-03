@@ -1,10 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { useParams, Link } from 'react-router-dom';
 import SellerTrustCard from '../components/SellerTrustCard';
 import api from '../utils/api';
 import Toast from '../components/Toast';
 import SellerRevenue from '../components/SellerRevenue';
+
+// ===== Tiện ích ngày (cho bộ lọc "Từ – đến") =====
+const toISO = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const shiftDays = (n) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return toISO(d);
+};
+const toDMY = (s) => {
+  const [y, m, d] = s.split('-');
+  return `${d}/${m}/${y}`;
+};
+const dateFieldClass =
+    'px-3 py-2 border border-orange-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-orange-500/40';
 
 export default function SellerDashboard() {
   const { user } = useSelector(state => state.auth);
@@ -14,7 +29,10 @@ export default function SellerDashboard() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [ordersLoading, setOrdersLoading] = useState(true);
-  const [timeRange, setTimeRange] = useState('month');
+  // Luôn lọc theo khoảng ngày "Từ – đến" (mặc định 30 ngày gần nhất); allTime = xem toàn bộ thời gian
+  const [startDate, setStartDate] = useState(() => shiftDays(-29));
+  const [endDate, setEndDate] = useState(() => toISO(new Date()));
+  const [allTime, setAllTime] = useState(false);
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [activeTab, setActiveTab] = useState('overview'); // 'overview', 'revenue', 'products', 'reviews', 'bank'
   const [selectedImage, setSelectedImage] = useState(null);
@@ -51,18 +69,61 @@ export default function SellerDashboard() {
     });
   };
 
+  const changeStart = (v) => {
+    if (!v) return;
+    setAllTime(false);
+    setStartDate(v);
+    if (v > endDate) setEndDate(v);
+  };
+  const changeEnd = (v) => {
+    if (!v) return;
+    setAllTime(false);
+    setEndDate(v);
+    if (v < startDate) setStartDate(v);
+  };
+  const applyLastDays = (n) => {
+    setAllTime(false);
+    setEndDate(shiftDays(0));
+    setStartDate(shiftDays(-(n - 1)));
+  };
+  const monthStart = () => {
+    const n = new Date();
+    return toISO(new Date(n.getFullYear(), n.getMonth(), 1));
+  };
+  const applyThisMonth = () => {
+    setAllTime(false);
+    setStartDate(monthStart());
+    setEndDate(toISO(new Date()));
+  };
+  const applyAllTime = () => setAllTime(true);
+
+  // Nút nhanh nào đang khớp với khoảng ngày hiện tại
+  const isLastDays = (n) => !allTime && endDate === shiftDays(0) && startDate === shiftDays(-(n - 1));
+  const isThisMonth = !allTime && endDate === shiftDays(0) && startDate === monthStart();
+
+  const presets = [
+    { label: '7 ngày', run: () => applyLastDays(7), active: isLastDays(7) },
+    { label: '30 ngày', run: () => applyLastDays(30), active: isLastDays(30) },
+    { label: 'Tháng này', run: applyThisMonth, active: isThisMonth },
+    { label: '1 năm', run: () => applyLastDays(365), active: isLastDays(365) },
+    { label: 'Tất cả', run: applyAllTime, active: allTime },
+  ];
+
+  // Thống kê tải lại theo khoảng ngày
   useEffect(() => {
     if (user && (userId || user.id)) {
       loadStats();
-      loadOrders();
     }
-  }, [user, userId, timeRange]);
+  }, [user, userId, allTime,
+    allTime ? '' : startDate,
+    allTime ? '' : endDate]);
 
+  // Danh sách đơn bán không phụ thuộc khoảng ngày nên chỉ tải lại khi đổi trạng thái lọc
   useEffect(() => {
     if (user && (userId || user.id)) {
       loadOrders();
     }
-  }, [orderStatusFilter]);
+  }, [user, userId, orderStatusFilter]);
 
   const loadBankQR = async () => {
     try {
@@ -219,16 +280,26 @@ export default function SellerDashboard() {
     }
   };
 
+  const statsReqId = useRef(0);
   const loadStats = async () => {
+    const reqId = ++statsReqId.current;
     try {
       setLoading(true);
       const targetUserId = userId || user.id;
-      const response = await api.get(`/users/${targetUserId}/seller-stats?timeRange=${timeRange}`);
-      setStats(response.data.data);
+      const params = new URLSearchParams();
+      if (allTime) {
+        params.set('timeRange', 'all');
+      } else {
+        params.set('from', startDate);
+        params.set('to', endDate);
+      }
+      const response = await api.get(`/users/${targetUserId}/seller-stats?${params.toString()}`);
+      // Bỏ qua kết quả cũ nếu đã có lần chọn mới hơn (tránh nháy dữ liệu cũ đè lên)
+      if (reqId === statsReqId.current) setStats(response.data.data);
     } catch (error) {
       console.error('Error loading seller stats:', error);
     } finally {
-      setLoading(false);
+      if (reqId === statsReqId.current) setLoading(false);
     }
   };
 
@@ -288,13 +359,8 @@ export default function SellerDashboard() {
   };
 
   const getTimeRangeText = () => {
-    const texts = {
-      week: '7 ngày qua',
-      month: '30 ngày qua',
-      year: '1 năm qua',
-      all: 'Tất cả'
-    };
-    return texts[timeRange] || timeRange;
+    if (allTime) return 'Tất cả thời gian';
+    return `${toDMY(startDate)} – ${toDMY(endDate)}`;
   };
 
   // Render conversion funnel
@@ -366,7 +432,8 @@ export default function SellerDashboard() {
     );
   }
 
-  if (loading) {
+  // Chỉ hiện màn hình chờ ở lần tải đầu; đổi bộ lọc ngày thì giữ nguyên trang để không bị nháy
+  if (loading && !stats) {
     return (
         <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
           <div className="max-w-7xl mx-auto px-4">
@@ -384,17 +451,53 @@ export default function SellerDashboard() {
           {/* Header */}
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
             <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Dashboard Người Bán</h1>
-            <div className="flex items-center space-x-4">
-              <select
-                  value={timeRange}
-                  onChange={(e) => setTimeRange(e.target.value)}
-                  className="px-4 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
-              >
-                <option value="week">7 ngày qua</option>
-                <option value="month">30 ngày qua</option>
-                <option value="year">1 năm qua</option>
-                <option value="all">Tất cả</option>
-              </select>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm font-semibold text-gray-600 dark:text-gray-300">
+                Từ
+                <input
+                    type="date"
+                    lang="vi"
+                    value={startDate}
+                    max={toISO(new Date())}
+                    onChange={(e) => changeStart(e.target.value)}
+                    aria-label="Từ ngày"
+                    disabled={allTime}
+                    className={`${dateFieldClass} ${allTime ? 'opacity-50' : ''}`}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm font-semibold text-gray-600 dark:text-gray-300">
+                Đến
+                <input
+                    type="date"
+                    lang="vi"
+                    value={endDate}
+                    min={startDate}
+                    max={toISO(new Date())}
+                    onChange={(e) => changeEnd(e.target.value)}
+                    aria-label="Đến ngày"
+                    disabled={allTime}
+                    className={`${dateFieldClass} ${allTime ? 'opacity-50' : ''}`}
+                />
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {presets.map((p) => (
+                    <button
+                        key={p.label}
+                        type="button"
+                        onClick={p.run}
+                        className={`px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
+                            p.active
+                                ? 'bg-orange-500 border-orange-500 text-white shadow-sm shadow-orange-500/30'
+                                : 'border-orange-200 dark:border-gray-600 text-orange-600 dark:text-orange-300 hover:bg-orange-50 dark:hover:bg-gray-700'
+                        }`}
+                    >
+                      {p.label}
+                    </button>
+                ))}
+              </div>
+              <span className={`text-xs text-gray-400 w-24 transition-opacity duration-200 ${loading ? 'opacity-100' : 'opacity-0'}`} aria-live="polite">
+                Đang cập nhật...
+              </span>
             </div>
           </div>
 
@@ -426,480 +529,482 @@ export default function SellerDashboard() {
             </div>
           </div>
 
-          {stats && activeTab !== 'bank' ? (
-              <>
-                {/* Overview Tab */}
-                {activeTab === 'overview' && (
-                    <>
-                      {/* Key Stats Cards */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm text-gray-600 dark:text-gray-400">Tổng doanh thu ({getTimeRangeText()})</p>
-                              <p className="text-2xl font-bold text-green-600 dark:text-green-400">
-                                {formatPrice(stats.totalRevenue || 0)} ₫
-                              </p>
-                            </div>
-                            <div className="w-12 h-12 bg-emerald-100 dark:bg-emerald-900 rounded-full flex items-center justify-center">
-                              <span className="text-2xl">💵</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm text-gray-600 dark:text-gray-400">Sản phẩm đang bán</p>
-                              <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-                                {stats.availableProducts || 0}
-                              </p>
-                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                / {stats.totalProducts || 0} tổng
-                              </p>
-                            </div>
-                            <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900 rounded-full flex items-center justify-center">
-                              <span className="text-2xl">📦</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm text-gray-600 dark:text-gray-400">Đã bán ({getTimeRangeText()})</p>
-                              <p className="text-2xl font-bold text-green-600 dark:text-green-400">
-                                {stats.soldProducts || 0}
-                              </p>
-                            </div>
-                            <div className="w-12 h-12 bg-green-100 dark:bg-green-900 rounded-full flex items-center justify-center">
-                              <span className="text-2xl">✅</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm text-gray-600 dark:text-gray-400">Tỷ lệ chuyển đổi</p>
-                              <p className="text-2xl font-bold text-purple-600 dark:text-purple-400">
-                                {stats.conversionRates?.overall || 0}%
-                              </p>
-                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                View → Payment
-                              </p>
-                            </div>
-                            <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900 rounded-full flex items-center justify-center">
-                              <span className="text-2xl">📈</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Additional Stats */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm text-gray-600 dark:text-gray-400">Lượt xem</p>
-                              <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.totalViews || 0}</p>
-                            </div>
-                            <div className="w-12 h-12 bg-green-100 dark:bg-green-900 rounded-full flex items-center justify-center">
-                              <span className="text-2xl">👁️</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm text-gray-600 dark:text-gray-400">Yêu thích</p>
-                              <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.totalFavorites || 0}</p>
-                            </div>
-                            <div className="w-12 h-12 bg-red-100 dark:bg-red-900 rounded-full flex items-center justify-center">
-                              <span className="text-2xl">❤️</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm text-gray-600 dark:text-gray-400">Đề nghị giá</p>
-                              <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.totalOffers || 0}</p>
-                            </div>
-                            <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900 rounded-full flex items-center justify-center">
-                              <span className="text-2xl">💰</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-sm text-gray-600 dark:text-gray-400">Đơn hàng</p>
-                              <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.totalOrders || 0}</p>
-                            </div>
-                            <div className="w-12 h-12 bg-indigo-100 dark:bg-indigo-900 rounded-full flex items-center justify-center">
-                              <span className="text-2xl">📋</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Conversion Funnel */}
-                      <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
-                        <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
-                          Tỷ lệ chuyển đổi (Conversion Funnel)
-                        </h2>
-                        {renderConversionFunnel()}
-
-                        {/* Conversion Rates Details */}
-                        {stats.conversionRates && (
-                            <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4 pt-6 border-t border-gray-200 dark:border-gray-700">
-                              <div className="text-center">
-                                <p className="text-sm text-gray-600 dark:text-gray-400">View → Offer</p>
-                                <p className="text-lg font-bold text-blue-600 dark:text-blue-400">
-                                  {stats.conversionRates.viewToOffer}%
+          <div className={`transition-opacity duration-200 ${loading ? 'opacity-60' : 'opacity-100'}`}>
+            {stats && activeTab !== 'bank' ? (
+                <>
+                  {/* Overview Tab */}
+                  {activeTab === 'overview' && (
+                      <>
+                        {/* Key Stats Cards */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm text-gray-600 dark:text-gray-400">Tổng doanh thu ({getTimeRangeText()})</p>
+                                <p className="text-2xl font-bold text-green-600 dark:text-green-400">
+                                  {formatPrice(stats.totalRevenue || 0)} ₫
                                 </p>
                               </div>
-                              <div className="text-center">
-                                <p className="text-sm text-gray-600 dark:text-gray-400">Offer → Order</p>
-                                <p className="text-lg font-bold text-purple-600 dark:text-purple-400">
-                                  {stats.conversionRates.offerToOrder}%
+                              <div className="w-12 h-12 bg-emerald-100 dark:bg-emerald-900 rounded-full flex items-center justify-center">
+                                <span className="text-2xl">💵</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm text-gray-600 dark:text-gray-400">Sản phẩm đang bán</p>
+                                <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+                                  {stats.availableProducts || 0}
+                                </p>
+                                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                  / {stats.totalProducts || 0} tổng
                                 </p>
                               </div>
-                              <div className="text-center">
-                                <p className="text-sm text-gray-600 dark:text-gray-400">Order → Payment</p>
-                                <p className="text-lg font-bold text-yellow-600 dark:text-yellow-400">
-                                  {stats.conversionRates.orderToPayment}%
+                              <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900 rounded-full flex items-center justify-center">
+                                <span className="text-2xl">📦</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm text-gray-600 dark:text-gray-400">Đã bán ({getTimeRangeText()})</p>
+                                <p className="text-2xl font-bold text-green-600 dark:text-green-400">
+                                  {stats.soldProducts || 0}
                                 </p>
                               </div>
-                              <div className="text-center">
-                                <p className="text-sm text-gray-600 dark:text-gray-400">Tổng thể</p>
-                                <p className="text-lg font-bold text-green-600 dark:text-green-400">
-                                  {stats.conversionRates.overall}%
+                              <div className="w-12 h-12 bg-green-100 dark:bg-green-900 rounded-full flex items-center justify-center">
+                                <span className="text-2xl">✅</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm text-gray-600 dark:text-gray-400">Tỷ lệ chuyển đổi</p>
+                                <p className="text-2xl font-bold text-purple-600 dark:text-purple-400">
+                                  {stats.conversionRates?.overall || 0}%
                                 </p>
+                                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                  View → Payment
+                                </p>
+                              </div>
+                              <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900 rounded-full flex items-center justify-center">
+                                <span className="text-2xl">📈</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Additional Stats */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm text-gray-600 dark:text-gray-400">Lượt xem</p>
+                                <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.totalViews || 0}</p>
+                              </div>
+                              <div className="w-12 h-12 bg-green-100 dark:bg-green-900 rounded-full flex items-center justify-center">
+                                <span className="text-2xl">👁️</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm text-gray-600 dark:text-gray-400">Yêu thích</p>
+                                <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.totalFavorites || 0}</p>
+                              </div>
+                              <div className="w-12 h-12 bg-red-100 dark:bg-red-900 rounded-full flex items-center justify-center">
+                                <span className="text-2xl">❤️</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm text-gray-600 dark:text-gray-400">Đề nghị giá</p>
+                                <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.totalOffers || 0}</p>
+                              </div>
+                              <div className="w-12 h-12 bg-purple-100 dark:bg-purple-900 rounded-full flex items-center justify-center">
+                                <span className="text-2xl">💰</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="text-sm text-gray-600 dark:text-gray-400">Đơn hàng</p>
+                                <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.totalOrders || 0}</p>
+                              </div>
+                              <div className="w-12 h-12 bg-indigo-100 dark:bg-indigo-900 rounded-full flex items-center justify-center">
+                                <span className="text-2xl">📋</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Conversion Funnel */}
+                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+                          <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
+                            Tỷ lệ chuyển đổi (Conversion Funnel)
+                          </h2>
+                          {renderConversionFunnel()}
+
+                          {/* Conversion Rates Details */}
+                          {stats.conversionRates && (
+                              <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4 pt-6 border-t border-gray-200 dark:border-gray-700">
+                                <div className="text-center">
+                                  <p className="text-sm text-gray-600 dark:text-gray-400">View → Offer</p>
+                                  <p className="text-lg font-bold text-blue-600 dark:text-blue-400">
+                                    {stats.conversionRates.viewToOffer}%
+                                  </p>
+                                </div>
+                                <div className="text-center">
+                                  <p className="text-sm text-gray-600 dark:text-gray-400">Offer → Order</p>
+                                  <p className="text-lg font-bold text-purple-600 dark:text-purple-400">
+                                    {stats.conversionRates.offerToOrder}%
+                                  </p>
+                                </div>
+                                <div className="text-center">
+                                  <p className="text-sm text-gray-600 dark:text-gray-400">Order → Payment</p>
+                                  <p className="text-lg font-bold text-yellow-600 dark:text-yellow-400">
+                                    {stats.conversionRates.orderToPayment}%
+                                  </p>
+                                </div>
+                                <div className="text-center">
+                                  <p className="text-sm text-gray-600 dark:text-gray-400">Tổng thể</p>
+                                  <p className="text-lg font-bold text-green-600 dark:text-green-400">
+                                    {stats.conversionRates.overall}%
+                                  </p>
+                                </div>
+                              </div>
+                          )}
+                        </div>
+                      </>
+                  )}
+
+                  {/* Revenue Tab */}
+                  {activeTab === 'revenue' && (
+                      <SellerRevenue stats={stats} rangeText={getTimeRangeText()} />
+                  )}
+
+                  {/* Products Tab */}
+                  {activeTab === 'products' && (
+                      <>
+                        {/* Top Products by Revenue */}
+                        {stats.topProductsByRevenue && stats.topProductsByRevenue.length > 0 && (
+                            <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
+                              <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
+                                Top sản phẩm bán chạy (theo doanh thu)
+                              </h2>
+                              <div className="space-y-3">
+                                {stats.topProductsByRevenue.map((product, index) => (
+                                    <div
+                                        key={product._id}
+                                        className="flex items-center space-x-4 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                                    >
+                                      <div className="flex-shrink-0 w-12 h-12 bg-orange-500 text-white rounded-full flex items-center justify-center font-bold text-lg">
+                                        {index + 1}
+                                      </div>
+                                      {product.images && product.images[0] && (
+                                          <img
+                                              src={product.images[0]}
+                                              alt={product.title}
+                                              className="w-16 h-16 object-cover rounded-lg"
+                                          />
+                                      )}
+                                      <div className="flex-1">
+                                        <Link
+                                            to={`/products/${product._id}`}
+                                            className="text-lg font-semibold text-gray-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400"
+                                        >
+                                          {product.title}
+                                        </Link>
+                                        <div className="flex items-center space-x-4 text-sm text-gray-600 dark:text-gray-400 mt-1">
+                                          <span>📦 {product.category}</span>
+                                          <span>•</span>
+                                          <span>🛒 {product.count} giao dịch</span>
+                                        </div>
+                                      </div>
+                                      <div className="text-right">
+                                        <p className="text-xl font-bold text-green-600 dark:text-green-400">
+                                          {formatPrice(product.revenue)} ₫
+                                        </p>
+                                      </div>
+                                    </div>
+                                ))}
+                              </div>
+                            </div>
+                        )}
+
+                        {/* Top Products by Views */}
+                        {stats.topProductsByViews && stats.topProductsByViews.length > 0 && (
+                            <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                              <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
+                                Sản phẩm được xem nhiều nhất
+                              </h2>
+                              <div className="space-y-3">
+                                {stats.topProductsByViews.map((product) => (
+                                    <Link
+                                        key={product._id}
+                                        to={`/products/${product._id}`}
+                                        className="flex items-center space-x-4 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
+                                    >
+                                      <img
+                                          src={product.images?.[0] || 'https://via.placeholder.com/60'}
+                                          alt={product.title}
+                                          className="w-16 h-16 object-cover rounded-lg"
+                                      />
+                                      <div className="flex-1">
+                                        <p className="font-medium text-gray-900 dark:text-white">{product.title}</p>
+                                        <div className="flex items-center space-x-4 text-sm text-gray-600 dark:text-gray-400 mt-1">
+                                          <span>👁️ {product.viewCount || 0}</span>
+                                          <span>❤️ {product.favoriteCount || 0}</span>
+                                          <span>💰 {formatPrice(product.price)} ₫</span>
+                                        </div>
+                                      </div>
+                                    </Link>
+                                ))}
+                              </div>
+                            </div>
+                        )}
+                      </>
+                  )}
+
+                  {/* Reviews Tab */}
+                  {activeTab === 'reviews' && stats.reviewStats && (
+                      <div className="space-y-6">
+                        <SellerTrustCard userId={userId || user.id} variant="owner" />
+                        {/* Review Summary */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Đánh giá trung bình</p>
+                            <div className="flex items-center space-x-2">
+                              <p className="text-4xl font-bold text-yellow-600 dark:text-yellow-400">
+                                {stats.reviewStats.averageRating || 0}
+                              </p>
+                              <span className="text-2xl">⭐</span>
+                            </div>
+                          </div>
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Tổng số đánh giá</p>
+                            <p className="text-4xl font-bold text-blue-600 dark:text-blue-400">
+                              {stats.reviewStats.totalReviews || 0}
+                            </p>
+                          </div>
+                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                            <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Tỷ lệ phản hồi</p>
+                            <p className="text-4xl font-bold text-green-600 dark:text-green-400">
+                              {stats.totalOrders > 0
+                                  ? Math.round((stats.reviewStats.totalReviews / stats.totalOrders) * 100)
+                                  : 0}%
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Rating Distribution */}
+                        {stats.reviewStats.ratingDistribution && (
+                            <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                              <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
+                                Phân bố đánh giá
+                              </h2>
+                              <div className="space-y-3">
+                                {[5, 4, 3, 2, 1].map((rating) => {
+                                  const count = stats.reviewStats.ratingDistribution[rating] || 0;
+                                  const total = stats.reviewStats.totalReviews || 1;
+                                  const percentage = (count / total) * 100;
+                                  return (
+                                      <div key={rating}>
+                                        <div className="flex items-center justify-between mb-1">
+                                          <div className="flex items-center space-x-2">
+                                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                                  {rating} ⭐
+                                </span>
+                                            <span className="text-xs text-gray-500 dark:text-gray-400">
+                                  ({count} đánh giá)
+                                </span>
+                                          </div>
+                                          <span className="text-sm font-bold text-gray-900 dark:text-white">
+                                {percentage.toFixed(1)}%
+                              </span>
+                                        </div>
+                                        <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-4 overflow-hidden">
+                                          <div
+                                              className={`h-full rounded-full transition-all duration-500 ${
+                                                  rating === 5 ? 'bg-green-500' :
+                                                      rating === 4 ? 'bg-blue-500' :
+                                                          rating === 3 ? 'bg-yellow-500' :
+                                                              rating === 2 ? 'bg-orange-500' :
+                                                                  'bg-red-500'
+                                              }`}
+                                              style={{ width: `${percentage}%` }}
+                                          />
+                                        </div>
+                                      </div>
+                                  );
+                                })}
                               </div>
                             </div>
                         )}
                       </div>
-                    </>
-                )}
+                  )}
+                </>
+            ) : activeTab === 'bank' && isOwnDashboard ? (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Form Upload / Edit */}
+                  <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
+                    <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white flex items-center gap-2">
+                      <span>🏦</span> Thiết lập tài khoản nhận tiền
+                    </h2>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
+                      Điền thông tin ngân hàng của bạn. Khi có đơn hàng bán thành công, Admin sẽ chuyển tiền cho bạn qua QR này sau khi trừ đi 5.5% (phí dịch vụ 5% + VAT 10% trên phí).
+                    </p>
 
-                {/* Revenue Tab */}
-                {activeTab === 'revenue' && (
-                    <SellerRevenue stats={stats} rangeText={getTimeRangeText()} />
-                )}
-
-                {/* Products Tab */}
-                {activeTab === 'products' && (
-                    <>
-                      {/* Top Products by Revenue */}
-                      {stats.topProductsByRevenue && stats.topProductsByRevenue.length > 0 && (
-                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
-                            <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
-                              Top sản phẩm bán chạy (theo doanh thu)
-                            </h2>
-                            <div className="space-y-3">
-                              {stats.topProductsByRevenue.map((product, index) => (
-                                  <div
-                                      key={product._id}
-                                      className="flex items-center space-x-4 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-                                  >
-                                    <div className="flex-shrink-0 w-12 h-12 bg-orange-500 text-white rounded-full flex items-center justify-center font-bold text-lg">
-                                      {index + 1}
-                                    </div>
-                                    {product.images && product.images[0] && (
-                                        <img
-                                            src={product.images[0]}
-                                            alt={product.title}
-                                            className="w-16 h-16 object-cover rounded-lg"
-                                        />
-                                    )}
-                                    <div className="flex-1">
-                                      <Link
-                                          to={`/products/${product._id}`}
-                                          className="text-lg font-semibold text-gray-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400"
-                                      >
-                                        {product.title}
-                                      </Link>
-                                      <div className="flex items-center space-x-4 text-sm text-gray-600 dark:text-gray-400 mt-1">
-                                        <span>📦 {product.category}</span>
-                                        <span>•</span>
-                                        <span>🛒 {product.count} giao dịch</span>
-                                      </div>
-                                    </div>
-                                    <div className="text-right">
-                                      <p className="text-xl font-bold text-green-600 dark:text-green-400">
-                                        {formatPrice(product.revenue)} ₫
-                                      </p>
-                                    </div>
-                                  </div>
-                              ))}
-                            </div>
-                          </div>
-                      )}
-
-                      {/* Top Products by Views */}
-                      {stats.topProductsByViews && stats.topProductsByViews.length > 0 && (
-                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                            <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
-                              Sản phẩm được xem nhiều nhất
-                            </h2>
-                            <div className="space-y-3">
-                              {stats.topProductsByViews.map((product) => (
-                                  <Link
-                                      key={product._id}
-                                      to={`/products/${product._id}`}
-                                      className="flex items-center space-x-4 p-4 bg-gray-50 dark:bg-gray-700 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
-                                  >
-                                    <img
-                                        src={product.images?.[0] || 'https://via.placeholder.com/60'}
-                                        alt={product.title}
-                                        className="w-16 h-16 object-cover rounded-lg"
-                                    />
-                                    <div className="flex-1">
-                                      <p className="font-medium text-gray-900 dark:text-white">{product.title}</p>
-                                      <div className="flex items-center space-x-4 text-sm text-gray-600 dark:text-gray-400 mt-1">
-                                        <span>👁️ {product.viewCount || 0}</span>
-                                        <span>❤️ {product.favoriteCount || 0}</span>
-                                        <span>💰 {formatPrice(product.price)} ₫</span>
-                                      </div>
-                                    </div>
-                                  </Link>
-                              ))}
-                            </div>
-                          </div>
-                      )}
-                    </>
-                )}
-
-                {/* Reviews Tab */}
-                {activeTab === 'reviews' && stats.reviewStats && (
-                    <div className="space-y-6">
-                      <SellerTrustCard userId={userId || user.id} variant="owner" />
-                      {/* Review Summary */}
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Đánh giá trung bình</p>
-                          <div className="flex items-center space-x-2">
-                            <p className="text-4xl font-bold text-yellow-600 dark:text-yellow-400">
-                              {stats.reviewStats.averageRating || 0}
-                            </p>
-                            <span className="text-2xl">⭐</span>
-                          </div>
-                        </div>
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Tổng số đánh giá</p>
-                          <p className="text-4xl font-bold text-blue-600 dark:text-blue-400">
-                            {stats.reviewStats.totalReviews || 0}
-                          </p>
-                        </div>
-                        <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                          <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Tỷ lệ phản hồi</p>
-                          <p className="text-4xl font-bold text-green-600 dark:text-green-400">
-                            {stats.totalOrders > 0
-                                ? Math.round((stats.reviewStats.totalReviews / stats.totalOrders) * 100)
-                                : 0}%
-                          </p>
-                        </div>
+                    <form onSubmit={handleBankSubmit} className="space-y-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                          Tên Ngân Hàng <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            name="bankName"
+                            value={bankForm.bankName}
+                            onChange={handleBankFormChange}
+                            placeholder="Ví dụ: Vietcombank, MB Bank, Techcombank..."
+                            className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:ring-orange-500 focus:border-orange-500"
+                            required
+                        />
                       </div>
 
-                      {/* Rating Distribution */}
-                      {stats.reviewStats.ratingDistribution && (
-                          <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                            <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
-                              Phân bố đánh giá
-                            </h2>
-                            <div className="space-y-3">
-                              {[5, 4, 3, 2, 1].map((rating) => {
-                                const count = stats.reviewStats.ratingDistribution[rating] || 0;
-                                const total = stats.reviewStats.totalReviews || 1;
-                                const percentage = (count / total) * 100;
-                                return (
-                                    <div key={rating}>
-                                      <div className="flex items-center justify-between mb-1">
-                                        <div className="flex items-center space-x-2">
-                                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                                  {rating} ⭐
-                                </span>
-                                          <span className="text-xs text-gray-500 dark:text-gray-400">
-                                  ({count} đánh giá)
-                                </span>
-                                        </div>
-                                        <span className="text-sm font-bold text-gray-900 dark:text-white">
-                                {percentage.toFixed(1)}%
-                              </span>
-                                      </div>
-                                      <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-4 overflow-hidden">
-                                        <div
-                                            className={`h-full rounded-full transition-all duration-500 ${
-                                                rating === 5 ? 'bg-green-500' :
-                                                    rating === 4 ? 'bg-blue-500' :
-                                                        rating === 3 ? 'bg-yellow-500' :
-                                                            rating === 2 ? 'bg-orange-500' :
-                                                                'bg-red-500'
-                                            }`}
-                                            style={{ width: `${percentage}%` }}
-                                        />
-                                      </div>
-                                    </div>
-                                );
-                              })}
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                          Số Tài Khoản <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            name="accountNumber"
+                            value={bankForm.accountNumber}
+                            onChange={handleBankFormChange}
+                            placeholder="Nhập số tài khoản ngân hàng"
+                            className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:ring-orange-500 focus:border-orange-500"
+                            required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                          Tên Chủ Tài Khoản <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            name="accountHolder"
+                            value={bankForm.accountHolder}
+                            onChange={handleBankFormChange}
+                            placeholder="Nhập tên viết hoa không dấu, vd: NGUYEN VAN A"
+                            className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:ring-orange-500 focus:border-orange-500"
+                            required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                          Ảnh QR Code Thanh Toán <span className="text-red-500">{bankQR ? '' : '*'}</span>
+                        </label>
+                        <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleFileChange}
+                            className="w-full text-sm text-gray-500 dark:text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-orange-50 file:text-orange-700 dark:file:bg-gray-700 dark:file:text-gray-200 hover:file:bg-orange-100"
+                            required={!bankQR}
+                        />
+                      </div>
+
+                      {qrPreview && (
+                          <div className="mt-2">
+                            <span className="text-xs font-semibold text-gray-500 block mb-1">Xem trước QR mới chọn:</span>
+                            <img src={qrPreview} alt="QR Preview" className="w-48 h-48 object-contain border dark:border-gray-700 rounded-lg" />
+                          </div>
+                      )}
+
+                      <button
+                          type="submit"
+                          disabled={bankLoading}
+                          className="w-full py-2.5 px-4 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-lg shadow-sm transition-all disabled:bg-gray-400"
+                      >
+                        {bankLoading ? 'Đang xử lý...' : 'Lưu thông tin ngân hàng'}
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Display Current QR Bank Info */}
+                  <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 flex flex-col justify-between">
+                    <div>
+                      <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
+                        QR Hiện Tại
+                      </h2>
+
+                      {bankLoading && !bankQR ? (
+                          <div className="text-center py-12 text-gray-500 dark:text-gray-400">Đang tải...</div>
+                      ) : bankQR ? (
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-xl">
+                              <div>
+                                <p className="text-xs text-gray-500 uppercase font-bold">Trạng thái</p>
+                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold mt-1 ${
+                                    bankQR.isVerified
+                                        ? 'bg-green-100 text-green-800 dark:bg-green-950/30 dark:text-green-400'
+                                        : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950/30 dark:text-yellow-400'
+                                }`}>
+                          {bankQR.isVerified ? '✅ Đã xác minh' : '⏳ Chờ xác minh'}
+                        </span>
+                              </div>
+                              {bankQR.isVerified && (
+                                  <span className="text-xs text-gray-500">
+                          Duyệt bởi Admin
+                        </span>
+                              )}
                             </div>
+
+                            <div className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
+                              <p><strong>Ngân hàng:</strong> {bankQR.bankName}</p>
+                              <p><strong>Số tài khoản:</strong> {bankQR.accountNumber}</p>
+                              <p><strong>Chủ tài khoản:</strong> {bankQR.accountHolder}</p>
+                            </div>
+
+                            {bankQR.qrCodeImage && (
+                                <div className="flex justify-center pt-2">
+                                  <img
+                                      src={bankQR.qrCodeImage}
+                                      alt="QR Code"
+                                      className="w-64 h-64 object-contain border dark:border-gray-700 rounded-lg cursor-pointer hover:opacity-90 transition-opacity bg-white"
+                                      onClick={() => setSelectedImage(bankQR.qrCodeImage)}
+                                  />
+                                </div>
+                            )}
+                          </div>
+                      ) : (
+                          <div className="text-center py-12 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-lg">
+                            <p className="text-gray-500 dark:text-gray-400">Bạn chưa thiết lập QR ngân hàng</p>
+                            <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Vui lòng điền thông tin bên trái để nhận tiền bán sản phẩm</p>
                           </div>
                       )}
                     </div>
-                )}
-              </>
-          ) : activeTab === 'bank' && isOwnDashboard ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Form Upload / Edit */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
-                  <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white flex items-center gap-2">
-                    <span>🏦</span> Thiết lập tài khoản nhận tiền
-                  </h2>
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
-                    Điền thông tin ngân hàng của bạn. Khi có đơn hàng bán thành công, Admin sẽ chuyển tiền cho bạn qua QR này sau khi trừ đi 5.5% (phí dịch vụ 5% + VAT 10% trên phí).
-                  </p>
-
-                  <form onSubmit={handleBankSubmit} className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                        Tên Ngân Hàng <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                          type="text"
-                          name="bankName"
-                          value={bankForm.bankName}
-                          onChange={handleBankFormChange}
-                          placeholder="Ví dụ: Vietcombank, MB Bank, Techcombank..."
-                          className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:ring-orange-500 focus:border-orange-500"
-                          required
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                        Số Tài Khoản <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                          type="text"
-                          name="accountNumber"
-                          value={bankForm.accountNumber}
-                          onChange={handleBankFormChange}
-                          placeholder="Nhập số tài khoản ngân hàng"
-                          className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-805 text-gray-800 dark:text-gray-200 focus:ring-orange-500 focus:border-orange-500"
-                          required
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                        Tên Chủ Tài Khoản <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                          type="text"
-                          name="accountHolder"
-                          value={bankForm.accountHolder}
-                          onChange={handleBankFormChange}
-                          placeholder="Nhập tên viết hoa không dấu, vd: NGUYEN VAN A"
-                          className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:ring-orange-500 focus:border-orange-500"
-                          required
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                        Ảnh QR Code Thanh Toán <span className="text-red-500">{bankQR ? '' : '*'}</span>
-                      </label>
-                      <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleFileChange}
-                          className="w-full text-sm text-gray-500 dark:text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-orange-50 file:text-orange-700 dark:file:bg-gray-700 dark:file:text-gray-200 hover:file:bg-orange-100"
-                          required={!bankQR}
-                      />
-                    </div>
-
-                    {qrPreview && (
-                        <div className="mt-2">
-                          <span className="text-xs font-semibold text-gray-500 block mb-1">Xem trước QR mới chọn:</span>
-                          <img src={qrPreview} alt="QR Preview" className="w-48 h-48 object-contain border dark:border-gray-700 rounded-lg" />
-                        </div>
-                    )}
-
-                    <button
-                        type="submit"
-                        disabled={bankLoading}
-                        className="w-full py-2.5 px-4 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-lg shadow-sm transition-all disabled:bg-gray-400"
-                    >
-                      {bankLoading ? 'Đang xử lý...' : 'Lưu thông tin ngân hàng'}
-                    </button>
-                  </form>
-                </div>
-
-                {/* Display Current QR Bank Info */}
-                <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6 flex flex-col justify-between">
-                  <div>
-                    <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
-                      QR Hiện Tại
-                    </h2>
-
-                    {bankLoading && !bankQR ? (
-                        <div className="text-center py-12 text-gray-500 dark:text-gray-400">Đang tải...</div>
-                    ) : bankQR ? (
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-750 rounded-xl">
-                            <div>
-                              <p className="text-xs text-gray-500 uppercase font-bold">Trạng thái</p>
-                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold mt-1 ${
-                                  bankQR.isVerified
-                                      ? 'bg-green-100 text-green-800 dark:bg-green-950/30 dark:text-green-400'
-                                      : 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950/30 dark:text-yellow-400'
-                              }`}>
-                          {bankQR.isVerified ? '✅ Đã xác minh' : '⏳ Chờ xác minh'}
-                        </span>
-                            </div>
-                            {bankQR.isVerified && (
-                                <span className="text-xs text-gray-500">
-                          Duyệt bởi Admin
-                        </span>
-                            )}
-                          </div>
-
-                          <div className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
-                            <p><strong>Ngân hàng:</strong> {bankQR.bankName}</p>
-                            <p><strong>Số tài khoản:</strong> {bankQR.accountNumber}</p>
-                            <p><strong>Chủ tài khoản:</strong> {bankQR.accountHolder}</p>
-                          </div>
-
-                          {bankQR.qrCodeImage && (
-                              <div className="flex justify-center pt-2">
-                                <img
-                                    src={bankQR.qrCodeImage}
-                                    alt="QR Code"
-                                    className="w-64 h-64 object-contain border dark:border-gray-700 rounded-lg cursor-pointer hover:opacity-90 transition-opacity bg-white"
-                                    onClick={() => setSelectedImage(bankQR.qrCodeImage)}
-                                />
-                              </div>
-                          )}
-                        </div>
-                    ) : (
-                        <div className="text-center py-12 border-2 border-dashed border-gray-300 dark:border-gray-750 rounded-lg">
-                          <p className="text-gray-500 dark:text-gray-400">Bạn chưa thiết lập QR ngân hàng</p>
-                          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Vui lòng điền thông tin bên trái để nhận tiền bán sản phẩm</p>
-                        </div>
-                    )}
                   </div>
                 </div>
-              </div>
-          ) : (
-              <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-12 text-center mb-6">
-                <p className="text-gray-500 dark:text-gray-400">Chưa có dữ liệu thống kê</p>
-              </div>
-          )}
+            ) : (
+                <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-12 text-center mb-6">
+                  <p className="text-gray-500 dark:text-gray-400">Chưa có dữ liệu thống kê</p>
+                </div>
+            )}
+          </div>
 
           {/* Orders Section */}
           {activeTab !== 'bank' && (
@@ -924,14 +1029,14 @@ export default function SellerDashboard() {
                   </div>
                 </div>
 
-                {ordersLoading ? (
+                {ordersLoading && orders.length === 0 ? (
                     <div className="text-center py-12 text-gray-600 dark:text-gray-400">Đang tải...</div>
                 ) : orders.length === 0 ? (
                     <div className="p-12 text-center">
                       <p className="text-gray-500 dark:text-gray-400">Chưa có đơn bán nào</p>
                     </div>
                 ) : (
-                    <div className="divide-y divide-gray-200 dark:divide-gray-700">
+                    <div className={`divide-y divide-gray-200 dark:divide-gray-700 transition-opacity duration-200 ${ordersLoading ? 'opacity-60' : 'opacity-100'}`}>
                       {orders.map((order) => (
                           <div key={order._id} className="p-6">
                             <div className="flex items-start justify-between mb-4">
@@ -1015,12 +1120,12 @@ export default function SellerDashboard() {
                             {order.status === 'pending' && (
                                 <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 space-y-3">
                                   <div className="bg-gray-50 dark:bg-gray-900/30 p-4 rounded-xl space-y-3">
-                                    <h4 className="text-sm font-bold text-gray-750 dark:text-gray-300">Thông tin thanh toán chuyển khoản:</h4>
+                                    <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300">Thông tin thanh toán chuyển khoản:</h4>
                                     {order.payment ? (
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                           <div className="space-y-1.5 text-sm">
                                             <p className="text-gray-600 dark:text-gray-400">
-                                              <strong>Mã giao dịch:</strong> <span className="font-mono bg-indigo-50 dark:bg-indigo-900/30 text-indigo-650 dark:text-indigo-400 px-1.5 py-0.5 rounded">{order.payment.transactionCode}</span>
+                                              <strong>Mã giao dịch:</strong> <span className="font-mono bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded">{order.payment.transactionCode}</span>
                                             </p>
                                             <p className="text-gray-600 dark:text-gray-400">
                                               <strong>Số tiền:</strong> <span className="text-red-500 font-bold">{formatPrice(order.payment.amount)} ₫</span>
