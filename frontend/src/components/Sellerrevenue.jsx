@@ -10,6 +10,7 @@ const ORANGE = '#f97316';
 const AXIS = '#9ca3af';
 const PIE_COLORS = ['#f59e0b', '#fbbf24', '#fcd34d', '#fde68a', '#fef3c7', '#d97706', '#b45309'];
 
+// Chuẩn VND: 17.905.000 ₫ (làm tròn, không có phần lẻ)
 const vndFormatter = new Intl.NumberFormat('vi-VN', {
     style: 'currency',
     currency: 'VND',
@@ -47,25 +48,34 @@ const parseISO = (s) => {
 const toDM = (s) => { const [, m, d] = s.split('-'); return `${d}/${m}`; };
 const toDMY = (s) => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
 
-function buildDaily(rows) {
+// Điền các ngày không có đơn bằng 0.
+// Có range (từ – đến): vẽ đúng khoảng đó. Không có: tối thiểu 30 ngày gần nhất.
+function buildDaily(rows, range) {
     const map = new Map((rows || []).map((r) => [r._id, r]));
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const keys = [...map.keys()].sort();
-    const minDay = new Date(today);
-    minDay.setDate(minDay.getDate() - 29);
-    let start = minDay;
-    let end = today;
-    if (keys.length) {
-        const first = parseISO(keys[0]);
-        const last = parseISO(keys[keys.length - 1]);
-        if (first < start) start = first;
-        if (last > end) end = last;
+    let start;
+    let end;
+    if (range) {
+        start = parseISO(range.from);
+        end = parseISO(range.to);
+    } else {
+        const keys = [...map.keys()].sort();
+        const minDay = new Date(today);
+        minDay.setDate(minDay.getDate() - 29);
+        start = minDay;
+        end = today;
+        if (keys.length) {
+            const first = parseISO(keys[0]);
+            const last = parseISO(keys[keys.length - 1]);
+            if (first < start) start = first;
+            if (last > end) end = last;
+        }
     }
     const out = [];
     const cur = new Date(start);
     let guard = 0;
-    while (cur <= end && guard < 400) {
+    while (cur <= end && guard < 800) {
         const key = toISO(cur);
         const r = map.get(key);
         out.push({
@@ -81,24 +91,35 @@ function buildDaily(rows) {
     return out;
 }
 
-function buildMonthly(rows) {
+// Điền các tháng không có đơn bằng 0.
+// Có range: từ tháng của "từ ngày" đến tháng của "đến ngày". Không có: tối thiểu 12 tháng gần nhất.
+function buildMonthly(rows, range) {
     const map = new Map((rows || []).map((r) => [r._id, r]));
     const now = new Date();
-    let sy = now.getFullYear();
-    let sm = now.getMonth() + 1 - 11;
-    while (sm < 1) { sm += 12; sy -= 1; }
-    let ey = now.getFullYear();
-    let em = now.getMonth() + 1;
-    const keys = [...map.keys()].sort();
-    if (keys.length) {
-        const [fy, fm] = keys[0].split('-').map(Number);
-        if (fy < sy || (fy === sy && fm < sm)) { sy = fy; sm = fm; }
-        const [ly, lm] = keys[keys.length - 1].split('-').map(Number);
-        if (ly > ey || (ly === ey && lm > em)) { ey = ly; em = lm; }
+    let sy;
+    let sm;
+    let ey;
+    let em;
+    if (range) {
+        [sy, sm] = range.from.split('-').map(Number);
+        [ey, em] = range.to.split('-').map(Number);
+    } else {
+        sy = now.getFullYear();
+        sm = now.getMonth() + 1 - 11;
+        while (sm < 1) { sm += 12; sy -= 1; }
+        ey = now.getFullYear();
+        em = now.getMonth() + 1;
+        const keys = [...map.keys()].sort();
+        if (keys.length) {
+            const [fy, fm] = keys[0].split('-').map(Number);
+            if (fy < sy || (fy === sy && fm < sm)) { sy = fy; sm = fm; }
+            const [ly, lm] = keys[keys.length - 1].split('-').map(Number);
+            if (ly > ey || (ly === ey && lm > em)) { ey = ly; em = lm; }
+        }
     }
     const out = [];
     let y = sy, m = sm, guard = 0;
-    while ((y < ey || (y === ey && m <= em)) && guard < 120) {
+    while ((y < ey || (y === ey && m <= em)) && guard < 240) {
         const key = `${y}-${pad2(m)}`;
         const r = map.get(key);
         out.push({
@@ -226,6 +247,7 @@ function CategoryPie({ categories }) {
             .map((c) => ({ name: c._id || 'Khác', value: Number(c.revenue || 0) }))
             .filter((c) => c.value > 0)
             .sort((a, b) => b.value - a.value);
+        // Gộp phần vượt quá 6 danh mục thành "Khác"
         const top = sorted.slice(0, 6);
         const rest = sorted.slice(6).reduce((s, c) => s + c.value, 0);
         if (rest > 0) top.push({ name: 'Khác', value: rest });
@@ -264,6 +286,7 @@ function CategoryPie({ categories }) {
                             <Tooltip content={<PieTooltip />} />
                         </PieChart>
                     </ResponsiveContainer>
+                    {/* Tổng ở giữa lỗ donut */}
                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                         <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Tổng</span>
                         <span className="text-lg font-black text-amber-600 dark:text-amber-400">{formatShort(total)}</span>
@@ -310,12 +333,16 @@ function ExportButton({ onClick, disabled }) {
 export default function SellerRevenue({ stats, rangeText }) {
     const [view, setView] = useState('day'); // 'day' | 'month'
 
-    const daily = useMemo(() => buildDaily(stats.dailyRevenue), [stats.dailyRevenue]);
-    const monthly = useMemo(() => buildMonthly(stats.monthlyRevenue), [stats.monthlyRevenue]);
+    // Khoảng tùy chọn do backend trả về: { from, to } hoặc null
+    const customRange = stats.customRange || null;
+
+    const daily = useMemo(() => buildDaily(stats.dailyRevenue, customRange), [stats.dailyRevenue, customRange]);
+    const monthly = useMemo(() => buildMonthly(stats.monthlyRevenue, customRange), [stats.monthlyRevenue, customRange]);
     const data = view === 'day' ? daily : monthly;
 
     const totalRevenue = Number(stats.totalRevenue || 0);
-    const totalOrders = Number(stats.totalOrders || 0);
+    // Số giao dịch đã xác nhận (fallback sang totalOrders nếu backend cũ chưa trả về)
+    const totalOrders = Number(stats.totalTransactions ?? stats.totalOrders ?? 0);
     const avg = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
 
     const { ticks, top } = useMemo(() => niceTicks(Math.max(0, ...data.map((d) => d.revenue))), [data]);
@@ -332,6 +359,10 @@ export default function SellerRevenue({ stats, rangeText }) {
     const rotate = data.length > 14;
     const unit = view === 'day' ? 'ngày' : 'tháng';
 
+    const subtitle = customRange
+        ? `${toDMY(customRange.from)} – ${toDMY(customRange.to)}`
+        : view === 'day' ? '30 ngày gần nhất' : '12 tháng gần nhất';
+
     const handleExport = () => {
         exportCSV({
             filename: `doanh-thu-theo-${unit}-${toISO(new Date())}.csv`,
@@ -346,7 +377,7 @@ export default function SellerRevenue({ stats, rangeText }) {
             {/* Thẻ tổng quan */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <HeroCard value={formatVND(totalRevenue)} hint={rangeText} />
-                <StatCard icon="🧾" label="Số giao dịch" value={totalOrders.toLocaleString('vi-VN')} hint="Đơn hàng đã hoàn thành" />
+                <StatCard icon="🧾" label="Số giao dịch" value={totalOrders.toLocaleString('vi-VN')} hint="Giao dịch đã xác nhận" />
                 <StatCard icon="📊" label="Trung bình mỗi đơn" value={formatVND(avg)} hint="Giá trị trung bình" />
             </div>
 
@@ -358,7 +389,7 @@ export default function SellerRevenue({ stats, rangeText }) {
                             Doanh thu theo {unit}
                         </h3>
                         <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-                            {view === 'day' ? '30 ngày gần nhất' : '12 tháng gần nhất'}
+                            {subtitle}
                             {peak && peak.revenue > 0 && (
                                 <> · cao nhất <span className="font-semibold text-orange-600 dark:text-orange-400">{peak.full}</span> ({formatVND(peak.revenue)})</>
                             )}
